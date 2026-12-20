@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vola Order Desk</title>
+<meta name="claude:search" content="A phone-friendly order entry app for a field sales team. A salesperson types or searches a SKU code, sees the product with a limited available quantity, builds an order with customer details and places it. A PIN-protected admin area manages the catalogue, sets how much stock each SKU shows to sales, tracks real warehouse stock privately, and exports orders to CSV. Also known as an order booking app, SKU order pad or distributor order form.">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f4f4f1;--surface:#fff;--sunk:#fafaf8;--line:#e4e3dd;--ink:#15181c;--ink2:#565b63;--mute:#878d96;--brand:#0b5d4f;--brand-soft:#e4f0ec;--amber:#9a5b06;--amber-soft:#fcf0dd;--red:#a9231b;--red-soft:#fbe7e5;--r:14px;--sh:0 1px 2px rgba(20,24,28,.06),0 1px 3px rgba(20,24,28,.04);--nav:72px}
+@media (prefers-color-scheme:dark){:root{--bg:#101316;--surface:#191d21;--sunk:#14181b;--line:#2a2f35;--ink:#eef0f2;--ink2:#aeb5bd;--mute:#7e868f;--brand:#4fd1b0;--brand-soft:#11322b;--amber:#e3a74f;--amber-soft:#2e2414;--red:#f08b82;--red-soft:#331917;--sh:0 1px 2px rgba(0,0,0,.4)}}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font:400 15px/1.45 Inter,system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased;padding-bottom:calc(var(--nav) + env(safe-area-inset-bottom))}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
+.num{font-variant-numeric:tabular-nums}
+.wrap{max-width:720px;margin:0 auto;padding:0 14px}
+.hide{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{position:sticky;top:0;z-index:30;background:var(--surface);border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;align-items:center;gap:10px;height:56px}
+.logo{width:30px;height:30px;border-radius:9px;background:var(--brand);color:var(--surface);display:grid;place-items:center;font-weight:700;font-size:13px;flex:0 0 auto}
+@media (prefers-color-scheme:dark){.logo{color:#0d1114}}
+.top h1{font-size:16px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.who{font-size:12px;color:var(--ink2);background:var(--sunk);border:1px solid var(--line);padding:5px 10px;border-radius:99px;max-width:42vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.banner{background:var(--amber-soft);color:var(--amber);font-size:13px;padding:10px 14px;text-align:center;border-bottom:1px solid var(--line)}
+</style>
+<header class="top">
+  <div class="wrap">
+    <div class="logo" id="logoMark">OD</div>
+    <h1 id="coName">Sales Order Desk</h1>
+    <button class="who" id="whoBtn" type="button">Set name</button>
+  </div>
+</header>
+<div class="banner hide" id="banner"></div>
+
+<style>
+.view{padding-top:14px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--sh)}
+.search{position:sticky;top:56px;z-index:20;background:var(--bg);padding:10px 0 8px}
+.search .box{display:flex;align-items:center;gap:8px;background:var(--surface);border:1.5px solid var(--line);border-radius:12px;padding:0 12px;box-shadow:var(--sh)}
+.search .box:focus-within{border-color:var(--brand)}
+.search input{flex:1;border:0;outline:0;background:none;padding:14px 0;font-size:17px;letter-spacing:.01em}
+.search .ic{color:var(--mute);font-size:15px}
+.hint{font-size:12px;color:var(--mute);padding:8px 2px 0}
+.row{display:flex;gap:12px;align-items:flex-start;padding:13px 14px;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.row .main{flex:1;min-width:0}
+.pname{font-weight:600;font-size:15px;letter-spacing:-.01em}
+.psku{font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums;margin-top:2px;letter-spacing:.04em;text-transform:uppercase}
+.pmeta{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}
+.price{font-weight:600;font-variant-numeric:tabular-nums}
+.chip{font-size:12px;font-weight:500;padding:3px 9px;border-radius:99px;border:1px solid transparent;white-space:nowrap}
+.ok{background:var(--brand-soft);color:var(--brand)}
+.low{background:var(--amber-soft);color:var(--amber)}
+.out{background:var(--red-soft);color:var(--red)}
+.grey{background:var(--sunk);color:var(--ink2);border-color:var(--line)}
+.stepper{display:flex;align-items:center;gap:0;border:1px solid var(--line);border-radius:10px;overflow:hidden;flex:0 0 auto}
+.stepper button{width:36px;height:36px;font-size:18px;color:var(--ink2);background:var(--sunk)}
+.stepper button:disabled{opacity:.35}
+.stepper input{width:44px;height:36px;text-align:center;border:0;outline:0;background:var(--surface);font-variant-numeric:tabular-nums;font-weight:600;-moz-appearance:textfield}
+.stepper input::-webkit-outer-spin-button,.stepper input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.add{background:var(--brand);color:#fff;border-radius:10px;padding:9px 14px;font-weight:600;font-size:14px;flex:0 0 auto}
+@media (prefers-color-scheme:dark){.add{color:#0d1114}}
+.add:disabled{background:var(--sunk);color:var(--mute);border:1px solid var(--line)}
+.added{animation:pop .3s ease}
+@keyframes pop{0%{transform:scale(.96)}60%{transform:scale(1.03)}100%{transform:scale(1)}}
+.empty{text-align:center;padding:44px 20px;color:var(--mute);font-size:14px}
+.empty b{display:block;color:var(--ink2);font-size:15px;margin-bottom:4px;font-weight:600}
+.sect{font-size:12px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.07em;padding:18px 2px 8px}
+.filters{display:flex;gap:7px;overflow-x:auto;padding:2px 2px 12px;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.filters::-webkit-scrollbar{display:none}
+.filters button{flex:0 0 auto;font-size:13px;font-weight:600;padding:7px 13px;border-radius:99px;border:1px solid var(--line);background:var(--surface);color:var(--ink2);white-space:nowrap}
+.filters button[aria-pressed=true]{background:var(--brand);border-color:var(--brand);color:#fff}
+@media (prefers-color-scheme:dark){.filters button[aria-pressed=true]{color:#0d1114}}
+</style>
+<main class="wrap view" id="vOrder">
+  <div class="search">
+    <div class="box"><span class="ic">⌕</span><input id="q" type="search" inputmode="search" autocomplete="off" placeholder="Enter SKU code or product name" aria-label="Search by SKU code or product name"></div>
+    <div class="hint" id="qHint">Type a SKU code and press Enter to add it straight to the order.</div>
+  </div>
+  <div class="filters" id="filters"></div>
+  <div class="card" id="results"></div>
+  <div class="note" id="resCount"></div>
+</main>
+
+<style>
+.cartbar{position:fixed;left:0;right:0;bottom:calc(var(--nav) + env(safe-area-inset-bottom));z-index:25;padding:0 14px 8px;pointer-events:none}
+.cartbar .inner{max-width:692px;margin:0 auto;background:var(--brand);color:#fff;border-radius:12px;padding:12px 14px;display:flex;align-items:center;gap:12px;box-shadow:0 6px 20px rgba(11,93,79,.3);pointer-events:auto}
+@media (prefers-color-scheme:dark){.cartbar .inner{color:#0d1114;box-shadow:0 6px 20px rgba(0,0,0,.5)}}
+.cartbar b{font-size:15px}
+.cartbar span{opacity:.85;font-size:13px}
+.cartbar .go{margin-left:auto;background:rgba(255,255,255,.2);padding:7px 12px;border-radius:9px;font-weight:600;font-size:14px;color:inherit}
+.field{display:block;margin-bottom:12px}
+.field label{display:block;font-size:12px;font-weight:600;color:var(--ink2);margin-bottom:5px;letter-spacing:.01em}
+.field input,.field select,.field textarea{width:100%;background:var(--surface);border:1.5px solid var(--line);border-radius:10px;padding:11px 12px;outline:0;font-size:15px}
+.field input:focus,.field select:focus,.field textarea:focus{border-color:var(--brand)}
+.field textarea{min-height:62px;resize:vertical}
+.pad{padding:14px}
+.tot{display:flex;justify-content:space-between;padding:11px 14px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+.tot.grand{font-weight:700;font-size:17px;border-top-width:2px}
+.btn{display:block;width:100%;background:var(--brand);color:#fff;border-radius:11px;padding:14px;font-weight:600;font-size:16px;text-align:center;margin-top:14px}
+@media (prefers-color-scheme:dark){.btn{color:#0d1114}}
+.btn:disabled{opacity:.45}
+.btn.ghost{background:var(--surface);color:var(--ink);border:1.5px solid var(--line)}
+.btn.danger{background:var(--red-soft);color:var(--red);border:1.5px solid transparent}
+.lnk{color:var(--brand);font-size:13px;font-weight:600;padding:4px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+</style>
+<main class="wrap view hide" id="vCart">
+  <div class="sect">Order items</div>
+  <div class="card" id="cartList"></div>
+  <div class="sect">Customer</div>
+  <div class="card pad">
+    <div class="field"><label for="cName">Customer / shop name</label><input id="cName" autocomplete="off" placeholder="e.g. Sharma Traders"></div>
+    <div class="two">
+      <div class="field"><label for="cPhone">Phone</label><input id="cPhone" inputmode="tel" autocomplete="off" placeholder="10-digit number"></div>
+      <div class="field"><label for="cCity">City / area</label><input id="cCity" autocomplete="off" placeholder="Optional"></div>
+    </div>
+    <div class="field" style="margin-bottom:0"><label for="cNote">Note for packing</label><textarea id="cNote" placeholder="Optional"></textarea></div>
+  </div>
+  <div class="card" id="cartTotals" style="margin-top:14px"></div>
+  <button class="btn" id="placeBtn" type="button">Place order</button>
+  <button class="btn ghost" id="clearBtn" type="button" style="margin-top:8px">Clear order</button>
+  <div style="height:80px"></div>
+</main>
+
+<style>
+.ord{padding:13px 14px;border-bottom:1px solid var(--line)}
+.ord:last-child{border-bottom:0}
+.ord .hd{display:flex;align-items:center;gap:8px}
+.ord .id{font-weight:600;font-variant-numeric:tabular-nums;font-size:14px;letter-spacing:.02em}
+.ord .cust{font-size:13px;color:var(--ink2);margin-top:3px}
+.ord .amt{margin-left:auto;font-weight:600;font-variant-numeric:tabular-nums}
+.ord .items{margin-top:9px;padding-top:9px;border-top:1px dashed var(--line);font-size:13px;color:var(--ink2)}
+.ord .items div{display:flex;justify-content:space-between;gap:10px;padding:2px 0;font-variant-numeric:tabular-nums}
+.segs{display:flex;gap:6px;padding:4px;background:var(--sunk);border:1px solid var(--line);border-radius:11px;margin-bottom:12px}
+.segs button{flex:1;padding:8px;border-radius:8px;font-size:13px;font-weight:600;color:var(--ink2)}
+.segs button[aria-pressed=true]{background:var(--surface);color:var(--ink);box-shadow:var(--sh)}
+</style>
+<main class="wrap view hide" id="vOrders">
+  <div class="segs hide" id="ordFilter" style="margin-top:12px"></div>
+  <div class="card" id="ordList"></div>
+  <div style="height:30px"></div>
+</main>
+
+<style>
+.lock{text-align:center;padding:40px 18px}
+.lock .big{font-size:34px;margin-bottom:10px}
+.lock p{color:var(--ink2);font-size:14px;max-width:340px;margin:0 auto 18px}
+.pin{display:flex;gap:8px;justify-content:center;margin-bottom:12px}
+.pin input{width:140px;text-align:center;letter-spacing:.4em;font-size:20px;font-weight:600;padding:12px;border:1.5px solid var(--line);border-radius:11px;background:var(--surface);outline:0}
+.atabs{display:flex;gap:6px;padding:4px;background:var(--sunk);border:1px solid var(--line);border-radius:11px;margin:12px 0}
+.atabs button{flex:1;padding:8px;border-radius:8px;font-size:13px;font-weight:600;color:var(--ink2)}
+.atabs button[aria-pressed=true]{background:var(--surface);color:var(--ink);box-shadow:var(--sh)}
+.prow{display:flex;gap:10px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
+.prow:last-child{border-bottom:0}
+.prow .main{flex:1;min-width:0}
+.sgrid{display:flex;gap:14px;margin-top:7px;font-size:12px;color:var(--ink2);font-variant-numeric:tabular-nums}
+.sgrid i{font-style:normal;color:var(--mute)}
+.sgrid b{font-weight:600;color:var(--ink)}
+.icobtn{width:34px;height:34px;border-radius:9px;border:1px solid var(--line);background:var(--sunk);color:var(--ink2);font-size:14px;flex:0 0 auto}
+.sheet{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-end;justify-content:center;background:rgba(10,12,14,.45)}
+.sheet .panel{background:var(--surface);width:100%;max-width:560px;border-radius:18px 18px 0 0;padding:18px 16px calc(20px + env(safe-area-inset-bottom));max-height:88vh;overflow:auto}
+.sheet h3{font-size:17px;margin-bottom:14px}
+.statrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.statrow button{font-size:12px;font-weight:600;padding:6px 11px;border-radius:99px;border:1px solid var(--line);background:var(--sunk);color:var(--ink2)}
+.note{font-size:12px;color:var(--mute);line-height:1.5;padding:10px 2px}
+</style>
+<main class="wrap view hide" id="vAdmin"></main>
+
+<style>
+.nav{position:fixed;left:0;right:0;bottom:0;z-index:40;background:var(--surface);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.nav .wrap{display:flex;height:var(--nav);align-items:stretch;padding:0}
+.nav button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--mute);font-size:11px;font-weight:600;position:relative}
+.nav button[aria-pressed=true]{color:var(--brand)}
+.nav .gl{font-size:19px;line-height:1}
+.badge{position:absolute;top:12px;left:50%;margin-left:5px;background:var(--red);color:#fff;font-size:10px;min-width:17px;height:17px;border-radius:99px;display:grid;place-items:center;padding:0 4px;font-variant-numeric:tabular-nums}
+@media (prefers-color-scheme:dark){.badge{color:#14181b}}
+.gate{position:fixed;inset:0;z-index:80;background:var(--bg);overflow:auto;padding:0 14px calc(28px + env(safe-area-inset-bottom))}
+.gate .inner{max-width:420px;margin:0 auto;padding-top:56px}
+.gate .brand{display:flex;align-items:center;gap:11px;margin-bottom:26px}
+.gate .brand .logo{width:38px;height:38px;border-radius:11px;font-size:15px}
+.gate h2{font-size:21px;letter-spacing:-.02em;margin-bottom:5px}
+.gate .sub{color:var(--ink2);font-size:14px;margin-bottom:20px}
+.who-list{display:flex;flex-direction:column;gap:9px}
+.who-list button{display:flex;align-items:center;gap:12px;text-align:left;background:var(--surface);border:1.5px solid var(--line);border-radius:13px;padding:14px;box-shadow:var(--sh)}
+.who-list button:hover{border-color:var(--brand)}
+.av{width:40px;height:40px;border-radius:50%;background:var(--brand-soft);color:var(--brand);display:grid;place-items:center;font-weight:700;font-size:14px;flex:0 0 auto}
+.who-list .nm{font-weight:600;font-size:15px}
+.who-list .rg{font-size:12.5px;color:var(--mute);margin-top:2px}
+.pinbox{display:flex;gap:9px;justify-content:center;margin:20px 0 4px}
+.pinbox input{width:52px;height:60px;text-align:center;font-size:24px;font-weight:600;border:1.5px solid var(--line);border-radius:12px;background:var(--surface);outline:0;-moz-appearance:textfield}
+.pinbox input::-webkit-outer-spin-button,.pinbox input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.pinbox input:focus{border-color:var(--brand)}
+.gate .err{color:var(--red);font-size:13px;text-align:center;min-height:19px;font-weight:500}
+.seniorchip{font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--brand);background:var(--brand-soft);padding:3px 8px;border-radius:99px;margin-left:auto}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--nav) + 76px);z-index:70;background:var(--ink);color:var(--bg);padding:11px 16px;border-radius:11px;font-size:14px;font-weight:500;box-shadow:0 8px 24px rgba(0,0,0,.25);max-width:88vw;text-align:center}
+</style>
+<nav class="nav">
+  <div class="wrap">
+    <button type="button" data-v="vOrder" aria-pressed="true"><span class="gl">⌕</span>Order</button>
+    <button type="button" data-v="vCart" aria-pressed="false"><span class="gl">▤</span>Cart<span class="badge hide" id="cartBadge">0</span></button>
+    <button type="button" data-v="vOrders" aria-pressed="false"><span class="gl">✓</span>Orders</button>
+    <button type="button" data-v="vAdmin" aria-pressed="false"><span class="gl">⚙</span>Admin</button>
+  </div>
+</nav>
+<div class="cartbar hide" id="cartbar"><div class="inner"><b id="cbCount">0 items</b><span id="cbTotal"></span><button class="go" id="cbGo" type="button">Review →</button></div></div>
+
+<script>
+"use strict";
+const ST={products:[],orders:[],vault:{},config:null,cart:[],qty:{},view:"vOrder",isAdmin:false,atab:"prod",ordFilter:"all",coll:"",pq:"",staff:[],me:"",meId:"",meRole:"",gate:true,gateStep:"list",db:null,dl:null,loaded:{p:false,o:false,s:false},editSku:null};
+const DEF={company:"Vola Order Desk",currency:"INR",locale:"en-IN",low:5,capPct:20,capMax:50};
+const STATUS=["new","confirmed","dispatched","cancelled"];
+const OPEN=["new","confirmed"];
+
+const $=s=>document.querySelector(s);
+const $$=s=>[...document.querySelectorAll(s)];
+function el(t,p,k){const n=document.createElement(t);for(const key in (p||{})){const v=p[key];if(v==null)continue;if(key==="class")n.className=v;else if(key==="text")n.textContent=v;else if(key==="html")n.innerHTML=v;else if(key.slice(0,2)==="on")n.addEventListener(key.slice(2),v);else n.setAttribute(key,v)}
+ for(const c of [].concat(k||[]))if(c!=null&&c!==false)n.append(c);return n}
+function cfg(){const c=ST.config||{};const o={company:c.company,currency:c.currency,locale:c.locale,low:c.low_at,capPct:c.cap_pct,capMax:c.cap_max};
+ for(const k in o)if(o[k]==null||o[k]==="")delete o[k];
+ return Object.assign({},DEF,o)}
+function money(n){const c=cfg();try{return new Intl.NumberFormat(c.locale||"en-IN",{style:"currency",currency:c.currency||"INR",maximumFractionDigits:2}).format(Number(n)||0)}catch(e){return (Number(n)||0).toFixed(2)}}
+function busy(node){const a=document.activeElement;return !!(a&&node&&node.contains(a)&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))}
+function toast(msg){const t=el("div",{class:"toast",text:msg});document.body.append(t);setTimeout(()=>t.remove(),2600)}
+function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){}return null}
+function now(){return new Date().toISOString()}
+function fmtDate(iso){if(!iso)return"";const d=new Date(iso);if(isNaN(d))return"";return d.toLocaleString(cfg().locale||"en-IN",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"})}
+
+/* ---- stock maths: sales only ever see the capped figure ---- */
+function allocated(){const m={};for(const o of ST.orders){if(OPEN.indexOf(o.status)<0)continue;for(const it of (o.items||[]))m[it.sku]=(m[it.sku]||0)+(Number(it.qty)||0)}return m}
+function avail(p,alloc){const a=alloc||allocated();return Math.max(0,(Number(p.sellable)||0)-(a[p.sku]||0))}
+function inCart(sku){const l=ST.cart.find(x=>x.sku===sku);return l?l.qty:0}
+function freeFor(p,alloc){return Math.max(0,avail(p,alloc)-inCart(p.sku))}
+function stockChip(p,alloc){const n=avail(p,alloc),low=Number(cfg().low)||5;
+ if(!p.active)return el("span",{class:"chip grey",text:"Not for sale"});
+ if(n<=0)return el("span",{class:"chip out",text:"Out of stock"});
+ if(n<=low)return el("span",{class:"chip low",text:"Only "+n+" left"});
+ return el("span",{class:"chip ok",text:n+" available"})}
+
+/* ---------------- views ---------------- */
+function show(v){ST.view=v;$$(".view").forEach(n=>n.classList.toggle("hide",n.id!==v));
+ $$(".nav button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.v===v)));
+ $("#cartbar").classList.toggle("hide",!(ST.cart.length&&v==="vOrder"));
+ window.scrollTo(0,0);render()}
+
+function render(){renderHead();renderGate();renderResults();renderCart();renderOrders();renderAdmin();renderBar()}
+
+function renderHead(){const c=cfg();$("#coName").textContent=c.company||DEF.company;
+ const w=(c.company||"OD").trim().split(/\s+/).map(x=>x[0]).join("").slice(0,2).toUpperCase();
+ $("#logoMark").textContent=w||"OD";
+ $("#whoBtn").textContent=ST.me?(ST.me.split(" ")[0]+(isSenior()?" \u2022 senior":"")):"Sign in";document.title=(c.company||DEF.company)}
+
+function renderBar(){const n=ST.cart.reduce((s,x)=>s+x.qty,0);const b=$("#cartBadge");
+ b.classList.toggle("hide",!n);b.textContent=String(n);
+ $("#cbCount").textContent=n+(n===1?" item":" items");
+ $("#cbTotal").textContent=money(cartTotal());
+ $("#cartbar").classList.toggle("hide",!(n&&ST.view==="vOrder"))}
+
+function renderResults(){const box=$("#results");if(busy(box))return;box.textContent="";
+ if(!ST.loaded.p){box.append(el("div",{class:"empty",text:"Loading catalogue…"}));return}
+ const q=($("#q").value||"").trim().toLowerCase();
+ const alloc=allocated();
+ let list=ST.products.filter(p=>p.active!==false);
+ if(ST.coll)list=list.filter(p=>(p.collection||"")===ST.coll);
+ if(q)list=list.filter(p=>(p.sku||"").toLowerCase().includes(q)||(p.name||"").toLowerCase().includes(q));
+ list.sort((a,b)=>(a.name||"").localeCompare(b.name||""));
+ renderFilters();
+ const cnt=$("#resCount");
+ if(!ST.products.length){box.append(el("div",{class:"empty"},[el("b",{text:"No products yet"}),"Open the Admin tab to add your SKUs."]));cnt.textContent="";return}
+ if(!list.length){box.append(el("div",{class:"empty"},[el("b",{text:"Nothing matches \u201c"+q+"\u201d"}),"Check the SKU code or search by product name."]));cnt.textContent="";return}
+ const LIM=80;
+ for(const p of list.slice(0,LIM))box.append(productRow(p,alloc));
+ cnt.textContent=list.length>LIM?("Showing first "+LIM+" of "+list.length+" \u2014 keep typing to narrow it down."):(list.length+(list.length===1?" product":" products"))}
+
+function renderFilters(){const bar=$("#filters");if(!bar)return;
+ const counts={};for(const p of ST.products){if(p.active===false)continue;const c=p.collection||"Other";counts[c]=(counts[c]||0)+1}
+ const names=Object.keys(counts).sort((a,b)=>counts[b]-counts[a]||a.localeCompare(b));
+ if(names.length<2){bar.textContent="";return}
+ bar.textContent="";
+ bar.append(el("button",{type:"button","aria-pressed":String(!ST.coll),text:"All",onclick:()=>{ST.coll="";renderResults()}}));
+ for(const n of names)bar.append(el("button",{type:"button","aria-pressed":String(ST.coll===n),text:n+" ("+counts[n]+")",onclick:()=>{ST.coll=(ST.coll===n?"":n);renderResults();window.scrollTo(0,0)}}))}
+
+function productRow(p,alloc){const free=freeFor(p,alloc);
+ const q=Math.min(Math.max(1,ST.qty[p.sku]||1),Math.max(1,free));
+ const inp=el("input",{type:"number",min:"1",value:String(q),"aria-label":"Quantity for "+(p.name||p.sku),oninput:e=>{let v=parseInt(e.target.value||"1",10);if(isNaN(v)||v<1)v=1;if(v>free)v=Math.max(1,free);ST.qty[p.sku]=v;e.target.value=String(v)}});
+ const dec=el("button",{type:"button",text:"\u2212","aria-label":"Decrease",onclick:()=>{const v=Math.max(1,(parseInt(inp.value,10)||1)-1);ST.qty[p.sku]=v;inp.value=String(v)}});
+ const inc=el("button",{type:"button",text:"+","aria-label":"Increase",onclick:()=>{const v=Math.min(Math.max(1,free),(parseInt(inp.value,10)||1)+1);ST.qty[p.sku]=v;inp.value=String(v)}});
+ const btn=el("button",{class:"add",type:"button",text:free>0?"Add":"—",disabled:free<=0?"":null,onclick:e=>{addToCart(p,parseInt(inp.value,10)||1);e.target.classList.add("added");setTimeout(()=>e.target.classList.remove("added"),320)}});
+ const meta=el("div",{class:"pmeta"},[el("span",{class:"price",text:p.price?money(p.price):"Price not set"}),p.collection?el("span",{class:"chip grey",text:p.collection}):null,p.unit?el("span",{class:"chip grey",text:"per "+p.unit}):null,stockChip(p,alloc),inCart(p.sku)?el("span",{class:"chip ok",text:inCart(p.sku)+" in cart"}):null]);
+ return el("div",{class:"row"},[el("div",{class:"main"},[el("div",{class:"pname",text:p.name||p.sku}),el("div",{class:"psku",text:p.sku}),meta]),
+  el("div",{style:"display:flex;flex-direction:column;gap:8px;align-items:flex-end"},[free>0?el("div",{class:"stepper"},[dec,inp,inc]):null,btn])]) }
+
+function addToCart(p,n){const alloc=allocated();const free=freeFor(p,alloc);
+ if(free<=0){toast("No stock left for "+p.sku);return}
+ const add=Math.min(n||1,free);const line=ST.cart.find(x=>x.sku===p.sku);
+ if(line)line.qty+=add;else ST.cart.push({sku:p.sku,name:p.name||p.sku,price:Number(p.price)||0,unit:p.unit||"",qty:add});
+ ST.qty[p.sku]=1;toast(add+" \u00d7 "+p.sku+" added");render();snap()}
+
+function cartTotal(){return ST.cart.reduce((s,x)=>s+x.qty*(Number(x.price)||0),0)}
+
+function renderCart(){const box=$("#cartList");if(busy(box))return;box.textContent="";
+ if(!ST.cart.length){box.append(el("div",{class:"empty"},[el("b",{text:"No items yet"}),"Go to Order and add products by SKU."]));
+  $("#cartTotals").textContent="";$("#placeBtn").disabled=true;return}
+ const alloc=allocated();
+ for(const line of ST.cart){const p=ST.products.find(x=>x.sku===line.sku)||{sku:line.sku,sellable:0};
+  const ceiling=Math.max(0,avail(p,alloc));
+  const lineTot=el("span",{class:"chip grey",text:"= "+money(line.qty*line.price)});
+  const sync=()=>{lineTot.textContent="= "+money(line.qty*line.price);renderTotals();renderBar();snap()};
+  const inp=el("input",{type:"number",min:"1",value:String(line.qty),"aria-label":"Quantity for "+line.sku,oninput:e=>{let v=parseInt(e.target.value||"1",10);if(isNaN(v)||v<1)v=1;if(v>ceiling){v=ceiling;toast("Only "+ceiling+" available")}line.qty=v;e.target.value=String(v);sync()}});
+  box.append(el("div",{class:"row"},[el("div",{class:"main"},[el("div",{class:"pname",text:line.name}),el("div",{class:"psku",text:line.sku}),
+   el("div",{class:"pmeta"},[el("span",{class:"price",text:money(line.price)}),lineTot])]),
+   el("div",{style:"display:flex;flex-direction:column;gap:8px;align-items:flex-end"},[
+    el("div",{class:"stepper"},[el("button",{type:"button",text:"\u2212",onclick:()=>{line.qty=Math.max(1,line.qty-1);inp.value=String(line.qty);sync()}}),inp,el("button",{type:"button",text:"+",onclick:()=>{if(line.qty+1>ceiling){toast("Only "+ceiling+" available");return}line.qty++;inp.value=String(line.qty);sync()}})]),
+    el("button",{class:"lnk",type:"button",text:"Remove",onclick:()=>{ST.cart=ST.cart.filter(x=>x!==line);render();snap()}})])]))}
+ renderTotals();$("#placeBtn").disabled=false}
+
+function renderTotals(){const t=$("#cartTotals");if(!t)return;t.textContent="";
+ if(!ST.cart.length)return;
+ t.append(el("div",{class:"tot"},[el("span",{text:"Items"}),el("span",{class:"num",text:String(ST.cart.reduce((s,x)=>s+x.qty,0))})]));
+ t.append(el("div",{class:"tot grand"},[el("span",{text:"Order total"}),el("span",{class:"num",text:money(cartTotal())})]))}
+
+function isSenior(){return ST.meRole==="senior"||ST.meRole==="admin"}
+function myRegion(){const p=ST.staff.find(x=>x.id===ST.meId);return p?(p.region||""):""}
+
+function renderOrders(){const box=$("#ordList");if(busy(box))return;box.textContent="";
+ const bar=$("#ordFilter");bar.textContent="";
+ if(isSenior()&&ST.staff.length>1){
+  const opts=[{k:"all",t:"Everyone"}].concat(ST.staff.map(x=>({k:x.id,t:(x.name||"").split(" ")[0]})));
+  for(const o of opts)bar.append(el("button",{type:"button","aria-pressed":String(ST.ordFilter===o.k),text:o.t,onclick:()=>{ST.ordFilter=o.k;renderOrders()}}));
+  bar.classList.remove("hide")}
+ else bar.classList.add("hide");
+ if(!ST.loaded.o){box.append(el("div",{class:"empty",text:"Loading orders\u2026"}));return}
+ let list=ST.orders.slice();
+ if(isSenior()){if(ST.ordFilter&&ST.ordFilter!=="all")list=list.filter(o=>(o.salespersonId||"")===ST.ordFilter)}
+ else list=list.filter(o=>(o.salespersonId||"")===ST.meId);
+ if(!list.length){box.append(el("div",{class:"empty"},[el("b",{text:"No orders here yet"}),"Orders placed here will show up in this list."]));return}
+ for(const o of list.slice(0,150))box.append(orderRow(o,false))}
+
+function statusChip(s){const m={"new":"low",confirmed:"ok",dispatched:"grey",cancelled:"out"};
+ return el("span",{class:"chip "+(m[s]||"grey"),text:(s||"new").charAt(0).toUpperCase()+(s||"new").slice(1)})}
+
+function orderRow(o,admin){const items=el("div",{class:"items"},
+  (o.items||[]).map(it=>el("div",{},[el("span",{text:it.qty+" \u00d7 "+it.sku+(it.name?" \u00b7 "+it.name:"")}),el("span",{text:money(it.qty*(Number(it.price)||0))})])));
+ const foot=el("div",{class:"note",text:[o.salesperson?"By "+o.salesperson+(o.region?" ("+o.region+")":""):"",fmtDate(o.createdAt),o.city||"",o.phone||"",o.note?"Note: "+o.note:""].filter(Boolean).join("  \u00b7  ")});
+ const kids=[el("div",{class:"hd"},[el("span",{class:"id",text:o.id}),statusChip(o.status),el("span",{class:"amt",text:money(o.total)})]),
+  el("div",{class:"cust",text:o.customer||"(no customer name)"}),items,foot];
+ if(admin){const bar=el("div",{class:"statrow"});
+  for(const s of STATUS){if(s===o.status)continue;
+   bar.append(el("button",{type:"button",text:s==="dispatched"?"Mark dispatched":"Mark "+s,onclick:()=>setStatus(o,s)}))}
+  kids.push(bar)}
+ return el("div",{class:"ord"},kids)}
+</script>
+
+<script>
+"use strict";
+/* ---------------- admin ---------------- */
+function renderAdmin(){const host=$("#vAdmin");if(ST.view!=="vAdmin")return;if(busy(host))return;host.textContent="";
+ if(!ST.meId){host.append(el("div",{class:"card lock"},[el("div",{class:"big",text:"\ud83d\udd12"}),el("h3",{text:"Sign in first"})]));return}
+ if(ST.meRole!=="admin"){host.append(el("div",{class:"card lock"},[
+  el("div",{class:"big",text:"\ud83d\udd12"}),el("h3",{text:"Office only"}),
+  el("p",{text:"The catalogue, stock figures and order status are managed from the office login. Your own orders are on the Orders tab."})]));return}
+ const LBL={prod:"Products",orders:"Orders",team:"Team",set:"Settings"};
+ const tabs=el("div",{class:"atabs"},["prod","orders","team","set"].map(t=>el("button",{type:"button","aria-pressed":String(ST.atab===t),text:LBL[t],onclick:()=>{ST.atab=t;renderAdmin()}})));
+ host.append(tabs);
+ if(ST.atab==="prod")adminProducts(host);
+ else if(ST.atab==="orders")adminOrders(host);
+ else if(ST.atab==="team")adminTeam(host);
+ else adminSettings(host);
+ host.append(el("div",{style:"height:30px"}))}
+
+function adminProducts(host){const alloc=allocated();
+ host.append(el("button",{class:"btn",type:"button",text:"+  Add product",onclick:()=>productSheet(null)}));
+ host.append(el("button",{class:"btn ghost",type:"button",text:"\u21c5  Bulk stock update",style:"margin-top:8px",onclick:bulkStockSheet}));
+ const search=el("input",{type:"search",value:ST.pq,placeholder:"Filter by SKU, name or collection",autocomplete:"off","aria-label":"Filter catalogue",style:"width:100%;margin-top:14px;padding:11px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);outline:0;font-size:15px",oninput:e=>{ST.pq=e.target.value;const t=e.target;renderAdminList();}});
+ host.append(search);
+ let list=ST.products.slice().sort((a,b)=>(a.sku||"").localeCompare(b.sku||""));
+ const pq=(ST.pq||"").trim().toLowerCase();
+ if(pq)list=list.filter(p=>((p.sku||"")+" "+(p.name||"")+" "+(p.collection||"")).toLowerCase().includes(pq));
+ host.append(el("div",{class:"sect",text:"Catalogue \u2014 "+list.length+" of "+ST.products.length}));
+ const card=el("div",{class:"card",id:"admList"});
+ if(!ST.products.length)card.append(el("div",{class:"empty"},[el("b",{text:"Empty catalogue"}),"Add your first SKU above."]));
+ else if(!list.length)card.append(el("div",{class:"empty",text:"Nothing matches that filter."}));
+ const ALIM=60;
+ for(const p of list.slice(0,ALIM))card.append(adminProductRow(p,alloc));
+ host.append(card);
+ if(list.length>ALIM)host.append(el("div",{class:"note",text:"Showing the first "+ALIM+" of "+list.length+". Use the filter above to find a SKU."}));
+ host.append(el("div",{class:"note",text:"\u201cReal\u201d is your warehouse figure and is stored where only admins can read it. \u201cShown\u201d is the ceiling your sales team can see and sell against. Marking an order dispatched subtracts its quantities from both."}))}
+
+function productSheet(p){const isNew=!p;const c=cfg();
+ const f={};
+ const mk=(id,label,attrs,hint)=>{const i=el("input",Object.assign({id:"f_"+id,autocomplete:"off"},attrs||{}));f[id]=i;
+  return el("div",{class:"field"},[el("label",{for:"f_"+id,text:label}),i,hint?el("div",{class:"note",style:"padding:4px 2px 0",text:hint}):null])};
+ const body=el("div",{},[
+  mk("sku","SKU code",{value:p?p.sku:"",placeholder:"e.g. TSH-BLU-M",disabled:isNew?null:""}),
+  mk("name","Product name",{value:p?p.name||"":"",placeholder:"e.g. Cotton T-shirt, blue, M"}),
+  el("div",{class:"two"},[mk("price","Price",{type:"number",step:"0.01",min:"0",value:p?String(p.price||0):""}),mk("unit","Unit",{value:p?p.unit||"":"",placeholder:"pc / box / kg"})]),
+  el("div",{class:"two"},[mk("real","Real stock (private)",{type:"number",min:"0",value:p&&ST.vault[p.sku]!=null?String(ST.vault[p.sku]):""}),mk("sellable","Stock shown to sales",{type:"number",min:"0",value:p?String(p.sellable||0):""})])]);
+ const sug=el("button",{class:"lnk",type:"button",text:"Auto-fill shown stock ("+c.capPct+"% of real, max "+c.capMax+")",onclick:()=>{const r=parseInt(f.real.value||"0",10)||0;f.sellable.value=String(Math.max(0,Math.min(Number(c.capMax)||50,Math.ceil(r*(Number(c.capPct)||20)/100))))}});
+ const act=el("label",{class:"field",style:"display:flex;gap:9px;align-items:center;margin-top:12px"},[]);
+ const chk=el("input",{type:"checkbox",style:"width:19px;height:19px;accent-color:var(--brand)"});chk.checked=p?p.active!==false:true;
+ act.append(chk,el("span",{text:"Visible to the sales team",style:"font-size:14px;font-weight:500"}));
+ const panel=el("div",{class:"panel"},[el("h3",{text:isNew?"Add product":"Edit "+p.sku}),body,sug,act,
+  el("button",{class:"btn",type:"button",text:"Save",onclick:async()=>{
+   const sku=(f.sku.value||"").trim().toUpperCase();
+   if(!sku){toast("SKU code is required");return}
+   if(isNew&&ST.products.some(x=>x.sku===sku)){toast("That SKU already exists");return}
+   const rec={sku:sku,name:(f.name.value||"").trim()||sku,price:Number(f.price.value||0)||0,unit:(f.unit.value||"").trim(),sellable:Math.max(0,parseInt(f.sellable.value||"0",10)||0),active:chk.checked,updatedAt:now()};
+   const realV=f.real.value===""?null:Math.max(0,parseInt(f.real.value,10)||0);
+   if(await saveProduct(rec,realV)){sheet.remove();toast("Saved "+sku)}}}),
+  el("button",{class:"btn ghost",type:"button",text:"Cancel",style:"margin-top:8px",onclick:()=>sheet.remove()}),
+  isNew?null:el("button",{class:"btn danger",type:"button",text:"Delete product",style:"margin-top:8px",onclick:async()=>{if(await delProduct(p.sku)){sheet.remove();toast("Deleted "+p.sku)}}})]);
+ const sheet=el("div",{class:"sheet",onclick:e=>{if(e.target===sheet)sheet.remove()}},[panel]);
+ document.body.append(sheet);f.sku.focus()}
+
+function adminProductRow(p,alloc){const real=ST.vault[p.sku]==null?null:Number(ST.vault[p.sku]);
+  return el("div",{class:"prow"},[
+   el("div",{class:"main"},[el("div",{class:"pname",text:p.name||p.sku}),el("div",{class:"psku",text:p.sku+" \u00b7 "+(p.price?money(p.price):"no price")}),
+    el("div",{class:"sgrid"},[
+     el("span",{},[el("i",{text:"Real "}),el("b",{class:"num",text:real==null?"—":String(real)})]),
+     el("span",{},[el("i",{text:"Shown "}),el("b",{class:"num",text:String(Number(p.sellable)||0)})]),
+     el("span",{},[el("i",{text:"On order "}),el("b",{class:"num",text:String((alloc||{})[p.sku]||0)})]),
+     p.active===false?el("span",{class:"chip grey",text:"Hidden"}):null])]),
+   el("button",{class:"icobtn",type:"button",text:"\u270e","aria-label":"Edit "+p.sku,onclick:()=>productSheet(p)})])}
+
+function renderAdminList(){const old=document.getElementById("admList");if(!old)return;
+ let list=ST.products.slice().sort((a,b)=>(a.sku||"").localeCompare(b.sku||""));
+ const pq=(ST.pq||"").trim().toLowerCase();
+ if(pq)list=list.filter(p=>((p.sku||"")+" "+(p.name||"")+" "+(p.collection||"")).toLowerCase().includes(pq));
+ const alloc=allocated();const card=el("div",{class:"card",id:"admList"});
+ if(!list.length)card.append(el("div",{class:"empty",text:"Nothing matches that filter."}));
+ for(const p of list.slice(0,60))card.append(adminProductRow(p,alloc));
+ old.replaceWith(card);
+ const sect=card.previousElementSibling;
+ if(sect&&sect.classList.contains("sect"))sect.textContent="Catalogue \u2014 "+list.length+" of "+ST.products.length}
+
+function parseBulk(text){const out=[],bad=[];
+ for(const raw of String(text||"").split(/\r?\n/)){const line=raw.trim();if(!line)continue;
+  const parts=line.split(/[\t,;]+/).map(x=>x.trim()).filter(x=>x!=="");
+  if(!parts.length)continue;
+  const sku=parts[0].toUpperCase();
+  if(/^(sku|sku code|code)$/i.test(parts[0])) continue;
+  const real=parts.length>1?parseInt(String(parts[1]).replace(/[^0-9-]/g,""),10):NaN;
+  const shown=parts.length>2?parseInt(String(parts[2]).replace(/[^0-9-]/g,""),10):NaN;
+  if(isNaN(real)){bad.push(line.slice(0,40));continue}
+  out.push({sku:sku,real:Math.max(0,real),shown:isNaN(shown)?null:Math.max(0,shown)})}
+ return {rows:out,bad:bad}}
+
+function bulkStockSheet(){const c=cfg();
+ const ta=el("textarea",{placeholder:"VG029-SCE-61275, 480\nVG029-WCO-61275, 300\nVG023-MOR-G2-06, 60, 10",spellcheck:"false",style:"width:100%;min-height:170px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;padding:11px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);outline:0;resize:vertical"});
+ const status=el("div",{class:"note",text:"One SKU per line: SKU, real stock. Add a third number to set the shown figure by hand, otherwise it is worked out from your cap rule ("+c.capPct+"% of real, max "+c.capMax+")."});
+ const bar=el("div",{class:"note",text:""});
+ const run=async()=>{
+  const {rows,bad}=parseBulk(ta.value);
+  if(!rows.length){bar.textContent="Nothing to apply \u2014 check the format.";return}
+  const known=new Map(ST.products.map(p=>[p.sku,p]));
+  const hits=rows.filter(r=>known.has(r.sku)),miss=rows.filter(r=>!known.has(r.sku));
+  btn.disabled=true;let done=0,fail=0;
+  const c2=cfg();
+  const prodRows=[],stockRows=[];
+  for(const r of hits){
+   const shown=r.shown!=null?r.shown:Math.max(0,Math.min(Number(c2.capMax)||50,Math.ceil(r.real*(Number(c2.capPct)||20)/100)));
+   prodRows.push({sku:r.sku,sellable:shown,updated_at:new Date().toISOString()});
+   stockRows.push({sku:r.sku,real_qty:r.real,updated_at:new Date().toISOString()})}
+  try{
+   for(let i=0;i<prodRows.length;i+=200){
+    bar.textContent="Updating\u2026 "+Math.min(i+200,prodRows.length)+" of "+prodRows.length;
+    const a=await sb.from("products").upsert(prodRows.slice(i,i+200),{onConflict:"sku"});
+    if(a.error)throw a.error;
+    const b=await sb.from("stock_private").upsert(stockRows.slice(i,i+200),{onConflict:"sku"});
+    if(b.error)throw b.error;
+    done+=prodRows.slice(i,i+200).length}}
+  catch(e){fail=hits.length-done;bar.textContent=errMsg(e)}
+  await loadAll();
+  btn.disabled=false;
+  const bits=[done+" SKU"+(done===1?"":"s")+" updated"];
+  if(fail)bits.push(fail+" failed");
+  if(miss.length)bits.push(miss.length+" not in catalogue: "+miss.slice(0,5).map(r=>r.sku).join(", ")+(miss.length>5?"\u2026":""));
+  if(bad.length)bits.push(bad.length+" line"+(bad.length===1?"":"s")+" had no number");
+  bar.textContent=bits.join(" \u00b7 ");toast(done+" updated")};
+ const btn=el("button",{class:"btn",type:"button",text:"Apply stock",onclick:run});
+ const panel=el("div",{class:"panel"},[el("h3",{text:"Bulk stock update"}),status,ta,bar,btn,
+  el("button",{class:"btn ghost",type:"button",text:"Close",style:"margin-top:8px",onclick:()=>sheet.remove()})]);
+ const sheet=el("div",{class:"sheet",onclick:e=>{if(e.target===sheet)sheet.remove()}},[panel]);
+ document.body.append(sheet);ta.focus()}
+
+function adminOrders(host){
+ host.append(el("div",{class:"sect",text:"All orders ("+ST.orders.length+")"}));
+ const card=el("div",{class:"card"});
+ if(!ST.orders.length)card.append(el("div",{class:"empty",text:"No orders yet."}));
+ for(const o of ST.orders.slice(0,150))card.append(orderRow(o,true));
+ host.append(card);
+ host.append(el("button",{class:"btn ghost",type:"button",text:"Export orders (CSV for Excel)",style:"margin-top:14px",onclick:exportOrders}));
+ host.append(el("button",{class:"btn ghost",type:"button",text:"Export catalogue + stock (CSV)",style:"margin-top:8px",onclick:exportStock}))}
+
+function adminTeam(host){
+ host.append(el("button",{class:"btn",type:"button",text:"+  Add salesperson",onclick:()=>staffSheet(null)}));
+ host.append(el("div",{class:"sect",text:"Sales team ("+ST.staff.length+")"}));
+ const card=el("div",{class:"card"});
+ if(!ST.staff.length)card.append(el("div",{class:"empty",text:"Nobody added yet."}));
+ const counts={};for(const o of ST.orders)counts[o.salespersonId||""]=(counts[o.salespersonId||""]||0)+1;
+ for(const p of ST.staff)card.append(el("div",{class:"prow"},[
+  el("div",{class:"av",text:initials(p.name)}),
+  el("div",{class:"main"},[
+   el("div",{class:"pname",text:p.name}),
+   el("div",{class:"psku",text:(p.region||"Sales")+" \u00b7 "+(counts[p.id]||0)+" orders"}),
+   el("div",{class:"sgrid"},[
+    p.role==="senior"?el("span",{class:"chip ok",text:"Senior \u2014 sees all orders"}):el("span",{class:"chip grey",text:"Sees own orders only"}),
+    p.email?el("span",{class:"chip grey",text:p.email}):null])]),
+  el("button",{class:"icobtn",type:"button",text:"\u270e","aria-label":"Edit "+p.name,onclick:()=>staffSheet(p)})]));
+ host.append(card);
+ host.append(el("div",{class:"note",text:"Logins are created in your Supabase dashboard (Authentication \u2192 Users), then linked here. The senior sees every order and can filter by person; the others see only what they booked themselves."}))}
+
+function staffSheet(p){const isNew=!p;const f={};
+ const mk=(id,label,attrs,hint)=>{const i=el("input",Object.assign({id:"t_"+id,autocomplete:"off"},attrs||{}));f[id]=i;
+  return el("div",{class:"field"},[el("label",{for:"t_"+id,text:label}),i,hint?el("div",{class:"note",style:"padding:4px 2px 0",text:hint}):null])};
+ const senior=el("input",{type:"checkbox",style:"width:19px;height:19px;accent-color:var(--brand)"});
+ senior.checked=p?p.role==="senior":false;
+ const kids=[el("h3",{text:isNew?"Add salesperson":"Edit "+p.name}),
+  mk("name","Name",{value:p?p.name||"":"",placeholder:"e.g. Satish"}),
+  mk("region","Territory",{value:p?p.region||"":"",placeholder:"e.g. Mumbai"}),
+  isNew?mk("uid","Supabase user ID",{placeholder:"paste from Authentication \u2192 Users"},"Create the login in Supabase first, then paste that user's UID here."):null,
+  el("label",{class:"field",style:"display:flex;gap:9px;align-items:center;margin-top:4px"},[senior,el("span",{text:"Senior \u2014 can see the whole team's orders",style:"font-size:14px;font-weight:500"})]),
+  el("button",{class:"btn",type:"button",text:"Save",onclick:async()=>{
+   const name=(f.name.value||"").trim();
+   if(!name){toast("Name is required");return}
+   const id=p?p.id:(f.uid.value||"").trim();
+   if(!id){toast("Paste the user's ID from Supabase \u2192 Authentication \u2192 Users");return}
+   if(isNew&&ST.staff.some(x=>x.id===id)){toast("That user is already on the team");return}
+   const rec=Object.assign({},p||{},{id:id,name:name,region:(f.region.value||"").trim(),
+    role:senior.checked?"senior":"sales",order:p&&p.sort_order!=null?p.sort_order:ST.staff.length+1,updatedAt:now()});
+   try{await saveStaff(rec,isNew);sheet.remove();toast("Saved "+name)}catch(e){toast(errMsg(e))}}}),
+  el("button",{class:"btn ghost",type:"button",text:"Cancel",style:"margin-top:8px",onclick:()=>sheet.remove()})];
+ if(!isNew){
+  kids.push(el("button",{class:"btn danger",type:"button",text:"Remove from team",style:"margin-top:8px",onclick:async()=>{
+   try{await delStaff(p.id);sheet.remove();toast("Removed "+p.name)}catch(e){toast(errMsg(e))}}}))}
+ const sheet=el("div",{class:"sheet",onclick:e=>{if(e.target===sheet)sheet.remove()}},[el("div",{class:"panel"},kids)]);
+ document.body.append(sheet);f.name.focus()}
+
+function adminSettings(host){const c=cfg();const f={};
+ const mk=(id,label,attrs,hint)=>{const i=el("input",Object.assign({id:"s_"+id,autocomplete:"off"},attrs||{}));f[id]=i;
+  return el("div",{class:"field"},[el("label",{for:"s_"+id,text:label}),i,hint?el("div",{class:"note",style:"padding:4px 2px 0",text:hint}):null])};
+ const card=el("div",{class:"card pad"},[
+  mk("company","Business name",{value:c.company||""}),
+  el("div",{class:"two"},[mk("currency","Currency code",{value:c.currency||"INR",maxlength:"3"}),mk("low","Low-stock warning below",{type:"number",min:"1",value:String(c.low)})]),
+  el("div",{class:"two"},[mk("capPct","Default shown %",{type:"number",min:"1",max:"100",value:String(c.capPct)}),mk("capMax","Maximum shown",{type:"number",min:"1",value:String(c.capMax)})]),
+  el("button",{class:"btn",type:"button",text:"Save settings",onclick:async()=>{
+   const patch={company:(f.company.value||"").trim()||DEF.company,currency:(f.currency.value||"INR").trim().toUpperCase().slice(0,3),low:Math.max(1,parseInt(f.low.value||"5",10)||5),capPct:Math.min(100,Math.max(1,parseInt(f.capPct.value||"20",10)||20)),capMax:Math.max(1,parseInt(f.capMax.value||"50",10)||50)};
+   if(await saveConfig(patch))toast("Settings saved")}})]);
+ host.append(el("div",{class:"sect",text:"Settings"}),card);
+ host.append(el("button",{class:"btn ghost",type:"button",text:"Sign out of this phone",style:"margin-top:14px",onclick:()=>{confirmSignOut()}}));
+ host.append(el("div",{class:"note",text:"Real stock figures live in a table only the office login can read. The sales team's logins cannot reach them, even through the browser."}))}
+</script>
+
+
+<script>
+"use strict";
+/* ============================================================
+   SETTINGS — fill these two in, then save the file.
+   Supabase dashboard → Project Settings → Data API
+   ============================================================ */
+const SUPABASE_URL      = "https://gtlibvrezqugjiexaxeg.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_pReidq_Ri2HU-pueqm2rbA_7kJepMzt";
+/* ========================================================== */
+
+let sb = null;
+
+function banner(msg){const b=$("#banner");if(!msg){b.classList.add("hide");return}b.textContent=msg;b.classList.remove("hide")}
+function errMsg(e){const m=String((e&&(e.message||e.error_description||e.code))||e||"");
+ if(/row-level security|permission|denied|not authorized/i.test(m))return "Not allowed — your login can't change this.";
+ if(/duplicate key/i.test(m))return "That SKU already exists.";
+ if(/Failed to fetch|NetworkError/i.test(m))return "No connection. Check the internet and try again.";
+ return m.slice(0,140)||"Something went wrong."}
+
+/* ---------------- loading ---------------- */
+const mapOrder=r=>Object.assign({},r,{salespersonId:r.salesperson_id,stockApplied:r.stock_applied,createdAt:r.created_at});
+
+async function loadAll(){
+ if(!sb||!ST.meId)return;
+ try{
+  const [p,o,st,se]=await Promise.all([
+   sb.from("products").select("*"),
+   sb.from("orders").select("*").order("created_at",{ascending:false}).limit(400),
+   sb.from("staff").select("*").order("sort_order"),
+   sb.from("settings").select("*").eq("id",1).maybeSingle()]);
+  if(p.error)throw p.error;
+  ST.products=p.data||[];ST.loaded.p=true;
+  ST.orders=(o.data||[]).map(mapOrder);ST.loaded.o=true;
+  ST.staff=st.data||[];ST.loaded.s=true;
+  ST.config=se.data||null;
+  if(ST.meRole==="admin"){
+   const v=await sb.from("stock_private").select("*");
+   const m={};(v.data||[]).forEach(r=>m[r.sku]=r.real_qty);ST.vault=m}
+  banner("");render()}
+ catch(e){banner(errMsg(e));ST.loaded.p=ST.loaded.o=ST.loaded.s=true;render()}}
+
+/* ---------------- writes ---------------- */
+async function saveProduct(rec,realV){
+ try{
+  const row={sku:rec.sku,name:rec.name,price:rec.price,unit:rec.unit,collection:rec.collection||"Other",
+   type:rec.type||"",sellable:rec.sellable,active:rec.active,updated_at:new Date().toISOString()};
+  const a=await sb.from("products").upsert(row,{onConflict:"sku"});if(a.error)throw a.error;
+  if(realV!==null){const b=await sb.from("stock_private").upsert({sku:rec.sku,real_qty:realV,updated_at:new Date().toISOString()},{onConflict:"sku"});if(b.error)throw b.error}
+  await loadAll();return true}
+ catch(e){toast(errMsg(e));return false}}
+
+async function delProduct(sku){
+ try{const a=await sb.from("products").delete().eq("sku",sku);if(a.error)throw a.error;await loadAll();return true}
+ catch(e){toast(errMsg(e));return false}}
+
+async function saveConfig(patch){
+ try{const m=Object.assign({},cfg(),patch);
+  const row={id:1,company:m.company,currency:m.currency,locale:m.locale,low_at:m.low,cap_pct:m.capPct,cap_max:m.capMax};
+  const a=await sb.from("settings").upsert(row,{onConflict:"id"});if(a.error)throw a.error;
+  await loadAll();return true}
+ catch(e){toast(errMsg(e));return false}}
+
+async function saveStaff(rec,isNew){
+ const row={id:rec.id,name:rec.name,region:rec.region,role:rec.role,sort_order:rec.order||ST.staff.length+1};
+ const a=await sb.from("staff").upsert(row,{onConflict:"id"});if(a.error)throw a.error;await loadAll()}
+async function delStaff(id){const a=await sb.from("staff").delete().eq("id",id);if(a.error)throw a.error;await loadAll()}
+
+async function placeOrder(){
+ if(!ST.cart.length)return;
+ const cust=($("#cName").value||"").trim();
+ if(!cust){toast("Customer name is required");$("#cName").focus();return}
+ const alloc=allocated();
+ for(const l of ST.cart){const p=ST.products.find(x=>x.sku===l.sku);
+  if(!p||p.active===false){toast(l.sku+" is no longer on sale");return}
+  if(l.qty>avail(p,alloc)){toast("Only "+avail(p,alloc)+" left of "+l.sku);renderCart();return}}
+ const id="ORD-"+new Date().toISOString().slice(2,10).replace(/-/g,"")+"-"+Math.random().toString(36).slice(2,6).toUpperCase();
+ const order={id:id,items:ST.cart.map(l=>({sku:l.sku,name:l.name,qty:l.qty,price:l.price,unit:l.unit})),
+  total:cartTotal(),customer:cust,phone:($("#cPhone").value||"").trim(),city:($("#cCity").value||"").trim(),
+  note:($("#cNote").value||"").trim(),salesperson:ST.me,salesperson_id:ST.meId,region:myRegion(),
+  status:"new",stock_applied:false};
+ const btn=$("#placeBtn");btn.disabled=true;btn.textContent="Placing…";
+ try{const a=await sb.from("orders").insert(order);if(a.error)throw a.error;
+  ST.cart=[];["cName","cPhone","cCity","cNote"].forEach(k=>{$("#"+k).value=""});
+  await loadAll();toast("Order "+id+" placed");show("vOrders");snap()}
+ catch(e){toast(errMsg(e))}
+ finally{btn.disabled=false;btn.textContent="Place order"}}
+
+async function setStatus(o,s){
+ try{
+  if(s==="dispatched"&&!o.stockApplied){
+   for(const it of (o.items||[])){
+    const p=ST.products.find(x=>x.sku===it.sku);
+    if(p){const left=Math.max(0,(Number(p.sellable)||0)-(Number(it.qty)||0));
+     const a=await sb.from("products").update({sellable:left,updated_at:new Date().toISOString()}).eq("sku",p.sku);
+     if(a.error)throw a.error}
+    const real=ST.vault[it.sku];
+    if(real!=null){const b=await sb.from("stock_private").update({real_qty:Math.max(0,Number(real)-(Number(it.qty)||0)),updated_at:new Date().toISOString()}).eq("sku",it.sku);
+     if(b.error)throw b.error}}
+   const c=await sb.from("orders").update({status:s,stock_applied:true}).eq("id",o.id);if(c.error)throw c.error}
+  else{const c=await sb.from("orders").update({status:s}).eq("id",o.id);if(c.error)throw c.error}
+  await loadAll();toast("Order "+o.id+" → "+s)}
+ catch(e){toast(errMsg(e))}}
+
+/* ---------------- export ---------------- */
+function csv(rows){return rows.map(r=>r.map(v=>{const s=String(v==null?"":v);return /[",\n;]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s}).join(",")).join("\r\n")}
+function saveFile(filename,data){
+ try{const blob=new Blob(["\ufeff"+data],{type:"text/csv;charset=utf-8"});
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=filename;
+  document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);
+  toast("Downloaded "+filename)}
+ catch(e){toast("Could not export here")}}
+function exportOrders(){const rows=[["Order ID","Date","Salesperson","Territory","Customer","Phone","City","Status","SKU","Product","Qty","Unit","Price","Line total","Note"]];
+ for(const o of ST.orders)for(const it of (o.items||[]))
+  rows.push([o.id,o.createdAt,o.salesperson,o.region||"",o.customer,o.phone,o.city,o.status,it.sku,it.name,it.qty,it.unit,it.price,(Number(it.qty)||0)*(Number(it.price)||0),o.note]);
+ saveFile("orders.csv",csv(rows))}
+function exportStock(){const alloc=allocated();
+ const rows=[["SKU","Product","Collection","Price","Unit","Real stock","Shown to sales","On open orders","Available now","Visible"]];
+ for(const p of ST.products)rows.push([p.sku,p.name,p.collection,p.price,p.unit,ST.vault[p.sku]==null?"":ST.vault[p.sku],p.sellable||0,alloc[p.sku]||0,avail(p,alloc),p.active===false?"no":"yes"]);
+ saveFile("catalogue-stock.csv",csv(rows))}
+</script>
+
+<script>
+"use strict";
+/* ---------------- sign in ---------------- */
+function initials(n){return String(n||"?").trim().split(/\s+/).map(w=>w[0]).join("").slice(0,2).toUpperCase()}
+function isSeniorRole(r){return r==="senior"||r==="admin"}
+
+function openGate(){ST.gate=true;renderGate()}
+function closeGate(){ST.gate=false;const g=document.getElementById("gate");if(g)g.remove()}
+
+function renderGate(){
+ const g=document.getElementById("gate");
+ if(!ST.gate){if(g)g.remove();return}
+ if(g&&busy(g))return;
+ const c=cfg();
+ const email=el("input",{type:"email",inputmode:"email",autocomplete:"username",placeholder:"you@example.com","aria-label":"Email",
+  style:"width:100%;padding:13px 12px;border:1.5px solid var(--line);border-radius:11px;background:var(--surface);outline:0;font-size:16px"});
+ const pass=el("input",{type:"password",autocomplete:"current-password",placeholder:"Password","aria-label":"Password",
+  style:"width:100%;padding:13px 12px;border:1.5px solid var(--line);border-radius:11px;background:var(--surface);outline:0;font-size:16px"});
+ const err=el("div",{class:"err",text:""});
+ const btn=el("button",{class:"btn",type:"button",text:"Sign in"});
+ let working=false;
+ const go=async()=>{
+  if(working)return;
+  const e=(email.value||"").trim(),p=pass.value||"";
+  if(!e||!p){err.textContent="Enter your email and password.";return}
+  working=true;btn.disabled=true;btn.textContent="Signing in…";err.textContent="";
+  try{
+   const r=await sb.auth.signInWithPassword({email:e,password:p});
+   if(r.error)throw r.error;
+   await afterSignIn(r.data.user)}
+  catch(ex){err.textContent=/invalid/i.test(String(ex.message||ex))?"Wrong email or password.":errMsg(ex);
+   pass.value="";working=false;btn.disabled=false;btn.textContent="Sign in"}};
+ btn.addEventListener("click",go);
+ pass.addEventListener("keydown",ev=>{if(ev.key==="Enter")go()});
+ email.addEventListener("keydown",ev=>{if(ev.key==="Enter")pass.focus()});
+ const inner=el("div",{class:"inner"},[
+  el("div",{class:"brand"},[el("div",{class:"logo",text:initials(c.company||"VO")}),
+   el("div",{},[el("h2",{text:c.company||"Vola Order Desk"}),el("div",{class:"sub",style:"margin:0",text:"Order booking"})])]),
+  el("h2",{text:"Sign in"}),
+  el("div",{class:"sub",text:"Use the email and password you were given. You stay signed in on this phone."}),
+  el("div",{class:"field"},[el("label",{text:"Email"}),email]),
+  el("div",{class:"field"},[el("label",{text:"Password"}),pass]),
+  err,btn,
+  el("div",{class:"note",style:"text-align:center",text:"Forgot your password? Ask the office to reset it."})]);
+ const next=el("div",{class:"gate",id:"gate"},[inner]);
+ if(g)g.replaceWith(next);else document.body.append(next)}
+
+async function afterSignIn(user){
+ const r=await sb.from("staff").select("*").eq("id",user.id).maybeSingle();
+ if(!r.data){
+  await sb.auth.signOut();
+  ST.meId="";ST.me="";ST.meRole="";
+  const g=document.getElementById("gate");
+  if(g){const e=g.querySelector(".err");if(e)e.textContent="This login isn't on the sales team yet. Ask the office to add it.";
+   const b=g.querySelector(".btn");if(b){b.disabled=false;b.textContent="Sign in"}}
+  return}
+ ST.meId=r.data.id;ST.me=r.data.name;ST.meRole=r.data.role||"sales";
+ ST.isAdmin=(ST.meRole==="admin");
+ ST.ordFilter=isSeniorRole(ST.meRole)?"all":"mine";
+ closeGate();toast("Hello "+(ST.me||"").split(" ")[0]);
+ await loadAll()}
+
+async function signOut(){
+ try{await sb.auth.signOut()}catch(e){}
+ ST.meId="";ST.me="";ST.meRole="";ST.isAdmin=false;ST.cart=[];
+ ST.products=[];ST.orders=[];ST.staff=[];ST.vault={};
+ ST.loaded={p:false,o:false,s:false};
+ openGate();render();snap()}
+
+/* ---------------- boot ---------------- */
+function snap(){try{window.claude&&window.claude.hot&&window.claude.hot.snapshot(()=>({cart:ST.cart}))}catch(e){}}
+
+function wire(){
+ $$(".nav button").forEach(b=>b.addEventListener("click",()=>show(b.dataset.v)));
+ $("#cbGo").addEventListener("click",()=>show("vCart"));
+ $("#whoBtn").addEventListener("click",()=>{if(ST.meId)confirmSignOut();else openGate()});
+ $("#q").addEventListener("input",()=>{renderResults();
+  const v=($("#q").value||"").trim();
+  $("#qHint").textContent=v?"Press Enter to add the exact SKU “"+v.toUpperCase()+"” to the order.":"Type a SKU code and press Enter to add it straight to the order."});
+ $("#q").addEventListener("keydown",e=>{if(e.key!=="Enter")return;
+  const v=($("#q").value||"").trim().toUpperCase();if(!v)return;
+  const p=ST.products.find(x=>(x.sku||"").toUpperCase()===v&&x.active!==false);
+  if(p){addToCart(p,1);$("#q").value="";$("#q").blur();renderResults()}
+  else toast("No active product with SKU "+v)});
+ $("#placeBtn").addEventListener("click",placeOrder);
+ $("#clearBtn").addEventListener("click",()=>{ST.cart=[];render();snap();toast("Order cleared")});
+ ["cName","cPhone","cCity","cNote"].forEach(k=>$("#"+k).addEventListener("input",snap));
+ window.addEventListener("focus",()=>{if(ST.meId)loadAll()});
+ setInterval(()=>{if(ST.meId&&!document.hidden)loadAll()},60000)}
+
+function confirmSignOut(){
+ const sheet=el("div",{class:"sheet"},[el("div",{class:"panel"},[
+  el("h3",{text:"Sign out?"}),
+  el("div",{class:"note",style:"padding:0 0 10px",text:"You'll need your email and password to get back in."}),
+  el("button",{class:"btn danger",type:"button",text:"Sign out",onclick:()=>{sheet.remove();signOut()}}),
+  el("button",{class:"btn ghost",type:"button",text:"Stay signed in",style:"margin-top:8px",onclick:()=>sheet.remove()})])]);
+ sheet.addEventListener("click",e=>{if(e.target===sheet)sheet.remove()});
+ document.body.append(sheet);return false}
+
+async function start(){
+ wire();show("vOrder");
+ if(!window.supabase||SUPABASE_URL.indexOf("PASTE")===0){
+  ST.gate=false;ST.loaded={p:true,o:true,s:true};
+  banner("Not set up yet — open index.html and paste your Supabase URL and key at the top.");render();return}
+ sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
+ const {data}=await sb.auth.getSession();
+ if(data&&data.session&&data.session.user){await afterSignIn(data.session.user)}
+ else{openGate()}
+ render()}
+
+if(document.readyState!=="loading")start();
+else document.addEventListener("DOMContentLoaded",start);
+</script>
+</body>
+</html>

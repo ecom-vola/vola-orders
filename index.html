@@ -151,6 +151,7 @@ h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
 .segs button[aria-pressed=true]{background:var(--surface);color:var(--ink);box-shadow:var(--sh)}
 </style>
 <main class="wrap view hide" id="vOrders">
+  <div id="teamCard" class="hide" style="margin-top:12px"></div>
   <div class="segs hide" id="ordFilter" style="margin-top:12px"></div>
   <div class="card" id="ordList"></div>
   <div style="height:30px"></div>
@@ -221,7 +222,7 @@ h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
 
 <script>
 "use strict";
-const ST={products:[],orders:[],vault:{},config:null,cart:[],qty:{},view:"vOrder",isAdmin:false,atab:"prod",ordFilter:"all",coll:"",pq:"",pqp:"",parties:[],partyId:null,staff:[],me:"",meId:"",meRole:"",gate:true,gateStep:"list",db:null,dl:null,loaded:{p:false,o:false,s:false,pt:false},editSku:null};
+const ST={products:[],orders:[],vault:{},config:null,cart:[],qty:{},view:"vOrder",isAdmin:false,atab:"prod",ordFilter:"all",coll:"",pq:"",pqp:"",teamSpan:"month",parties:[],partyId:null,staff:[],me:"",meId:"",meRole:"",gate:true,gateStep:"list",db:null,dl:null,loaded:{p:false,o:false,s:false,pt:false},editSku:null};
 const DEF={company:"Vola Order Desk",currency:"INR",locale:"en-IN",low:5,capPct:20,capMax:50};
 const STATUS=["new","confirmed","dispatched","cancelled"];
 const OPEN=["new","confirmed"];
@@ -257,12 +258,12 @@ function show(v){ST.view=v;$$(".view").forEach(n=>n.classList.toggle("hide",n.id
  $("#cartbar").classList.toggle("hide",!(ST.cart.length&&v==="vOrder"));
  window.scrollTo(0,0);render()}
 
-function render(){renderHead();renderGate();renderResults();renderCart();renderParty();renderOrders();renderAdmin();renderBar()}
+function render(){renderHead();renderGate();renderResults();renderCart();renderParty();renderTeamCard();renderOrders();renderAdmin();renderBar()}
 
 function renderHead(){const c=cfg();$("#coName").textContent=c.company||DEF.company;
  const w=(c.company||"OD").trim().split(/\s+/).map(x=>x[0]).join("").slice(0,2).toUpperCase();
  $("#logoMark").textContent=w||"OD";
- $("#whoBtn").textContent=ST.me?(ST.me.split(" ")[0]+(isSenior()?" \u2022 senior":"")):"Sign in";document.title=(c.company||DEF.company)}
+ $("#whoBtn").textContent=ST.me?(ST.me.split(" ")[0]+(isSenior()?" \u2022 "+roleLabel(ST.meRole).toLowerCase():"")):"Sign in";document.title=(c.company||DEF.company)}
 
 function renderBar(){const n=ST.cart.reduce((s,x)=>s+x.qty,0);const b=$("#cartBadge");
  b.classList.toggle("hide",!n);b.textContent=String(n);
@@ -381,7 +382,9 @@ function renderTotals(){const t=$("#cartTotals");if(!t)return;t.textContent="";
  t.append(el("div",{class:"tot"},[el("span",{text:"Items"}),el("span",{class:"num",text:String(ST.cart.reduce((s,x)=>s+x.qty,0))})]));
  t.append(el("div",{class:"tot grand"},[el("span",{text:"Order total"}),el("span",{class:"num",text:money(cartTotal())})]))}
 
-function isSenior(){return ST.meRole==="senior"||ST.meRole==="admin"}
+function isSenior(){return ST.meRole==="senior"||ST.meRole==="admin"||ST.meRole==="owner"}
+function canEdit(){return ST.meRole==="admin"}
+function roleLabel(r){return r==="admin"?"Office":r==="owner"?"Owner":r==="senior"?"Senior":"Sales"}
 function myRegion(){const p=ST.staff.find(x=>x.id===ST.meId);return p?(p.region||""):""}
 
 function renderOrders(){const box=$("#ordList");if(busy(box))return;box.textContent="";
@@ -397,6 +400,37 @@ function renderOrders(){const box=$("#ordList");if(busy(box))return;box.textCont
  else list=list.filter(o=>(o.salespersonId||"")===ST.meId);
  if(!list.length){box.append(el("div",{class:"empty"},[el("b",{text:"No orders here yet"}),"Orders placed here will show up in this list."]));return}
  for(const o of list.slice(0,150))box.append(orderRow(o,false))}
+
+function monthStart(){const d=new Date();return new Date(d.getFullYear(),d.getMonth(),1).toISOString()}
+function renderTeamCard(){const box=$("#teamCard");if(!box)return;
+ if(!isSenior()||!ST.loaded.o||!ST.staff.length){box.classList.add("hide");box.textContent="";return}
+ box.classList.remove("hide");box.textContent="";
+ const since=ST.teamSpan==="month"?monthStart():"";
+ const people=ST.staff.filter(s=>s.role==="sales"||s.role==="senior");
+ const rows=people.map(s=>{
+  const mine=ST.orders.filter(o=>(o.salespersonId||"")===s.id&&(!since||String(o.createdAt||"")>=since));
+  return {s:s,n:mine.length,val:mine.reduce((t,o)=>t+(Number(o.total)||0),0),
+          open:mine.filter(o=>OPEN.indexOf(o.status)>=0).length}})
+  .sort((a,b)=>b.val-a.val||b.n-a.n);
+ const tot=rows.reduce((t,r)=>({n:t.n+r.n,val:t.val+r.val,open:t.open+r.open}),{n:0,val:0,open:0});
+ const seg=el("div",{class:"segs"},[["month","This month"],["all","All time"]].map(o=>
+  el("button",{type:"button","aria-pressed":String(ST.teamSpan===o[0]),text:o[1],
+   onclick:()=>{ST.teamSpan=o[0];renderTeamCard()}})));
+ const card=el("div",{class:"card"});
+ if(!rows.length)card.append(el("div",{class:"empty",text:"Nobody on the sales team yet."}));
+ for(const r of rows)card.append(el("div",{class:"prow"},[
+  el("div",{class:"av",text:initials(r.s.name)}),
+  el("div",{class:"main"},[
+   el("div",{class:"pname",text:r.s.name}),
+   el("div",{class:"psku",text:r.s.region||roleLabel(r.s.role)}),
+   el("div",{class:"sgrid"},[
+    el("span",{},[el("i",{text:"Orders "}),el("b",{class:"num",text:String(r.n)})]),
+    el("span",{},[el("i",{text:"Value "}),el("b",{class:"num",text:money(r.val)})]),
+    r.open?el("span",{class:"chip low",text:r.open+" open"}):null])])]));
+ card.append(el("div",{class:"tot grand"},[
+  el("span",{text:ST.teamSpan==="month"?"Team this month":"Team, all time"}),
+  el("span",{class:"num",text:tot.n+(tot.n===1?" order ":" orders ")+"\u00b7 "+money(tot.val)})]));
+ box.append(el("div",{class:"sect",style:"padding-top:4px",text:"Team"}),seg,card)}
 
 function statusChip(s){const m={"new":"low",confirmed:"ok",dispatched:"grey",cancelled:"out"};
  return el("span",{class:"chip "+(m[s]||"grey"),text:(s||"new").charAt(0).toUpperCase()+(s||"new").slice(1)})}
@@ -418,11 +452,14 @@ function orderRow(o,admin){const items=el("div",{class:"items"},
 /* ---------------- admin ---------------- */
 function renderAdmin(){const host=$("#vAdmin");if(ST.view!=="vAdmin")return;if(busy(host))return;host.textContent="";
  if(!ST.meId){host.append(el("div",{class:"card lock"},[el("div",{class:"big",text:"\ud83d\udd12"}),el("h3",{text:"Sign in first"})]));return}
- if(ST.meRole!=="admin"){host.append(el("div",{class:"card lock"},[
+ if(!isSenior()){host.append(el("div",{class:"card lock"},[
   el("div",{class:"big",text:"\ud83d\udd12"}),el("h3",{text:"Office only"}),
   el("p",{text:"The catalogue, stock figures and order status are managed from the office login. Your own orders are on the Orders tab."})]));return}
  const LBL={prod:"Products",party:"Parties",orders:"Orders",team:"Team",set:"Settings"};
- const tabs=el("div",{class:"atabs"},["prod","party","orders","team","set"].map(t=>el("button",{type:"button","aria-pressed":String(ST.atab===t),text:LBL[t],onclick:()=>{ST.atab=t;renderAdmin()}})));
+ const TABS=canEdit()?["prod","party","orders","team","set"]:["prod","party","orders","team"];
+ if(TABS.indexOf(ST.atab)<0)ST.atab="prod";
+ if(!canEdit())host.append(el("div",{class:"note",style:"padding:2px 2px 0",text:"You can see everything here. Changes are made from the office login."}));
+ const tabs=el("div",{class:"atabs"},TABS.map(t=>el("button",{type:"button","aria-pressed":String(ST.atab===t),text:LBL[t],onclick:()=>{ST.atab=t;renderAdmin()}})));
  host.append(tabs);
  if(ST.atab==="prod")adminProducts(host);
  else if(ST.atab==="party")adminParties(host);
@@ -432,8 +469,9 @@ function renderAdmin(){const host=$("#vAdmin");if(ST.view!=="vAdmin")return;if(b
  host.append(el("div",{style:"height:30px"}))}
 
 function adminProducts(host){const alloc=allocated();
- host.append(el("button",{class:"btn",type:"button",text:"+  Add product",onclick:()=>productSheet(null)}));
- host.append(el("button",{class:"btn ghost",type:"button",text:"\u21c5  Bulk stock update",style:"margin-top:8px",onclick:bulkStockSheet}));
+ if(canEdit()){
+  host.append(el("button",{class:"btn",type:"button",text:"+  Add product",onclick:()=>productSheet(null)}));
+  host.append(el("button",{class:"btn ghost",type:"button",text:"\u21c5  Bulk stock update",style:"margin-top:8px",onclick:bulkStockSheet}))}
  const search=el("input",{type:"search",value:ST.pq,placeholder:"Filter by SKU, name or collection",autocomplete:"off","aria-label":"Filter catalogue",style:"width:100%;margin-top:14px;padding:11px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);outline:0;font-size:15px",oninput:e=>{ST.pq=e.target.value;const t=e.target;renderAdminList();}});
  host.append(search);
  let list=ST.products.slice().sort((a,b)=>(a.sku||"").localeCompare(b.sku||""));
@@ -447,7 +485,7 @@ function adminProducts(host){const alloc=allocated();
  for(const p of list.slice(0,ALIM))card.append(adminProductRow(p,alloc));
  host.append(card);
  if(list.length>ALIM)host.append(el("div",{class:"note",text:"Showing the first "+ALIM+" of "+list.length+". Use the filter above to find a SKU."}));
- host.append(el("div",{class:"note",text:"\u201cReal\u201d is your warehouse figure and is stored where only admins can read it. \u201cShown\u201d is the ceiling your sales team can see and sell against. Marking an order dispatched subtracts its quantities from both."}))}
+ host.append(el("div",{class:"note",text:"\u201cReal\u201d is your warehouse figure. Only the office, the owner and senior can see it \u2014 never a salesperson. \u201cShown\u201d is the ceiling your sales team can see and sell against. Marking an order dispatched subtracts its quantities from both."}))}
 
 function productSheet(p){const isNew=!p;const c=cfg();
  const f={};
@@ -483,7 +521,7 @@ function adminProductRow(p,alloc){const real=ST.vault[p.sku]==null?null:Number(S
      el("span",{},[el("i",{text:"Shown "}),el("b",{class:"num",text:String(Number(p.sellable)||0)})]),
      el("span",{},[el("i",{text:"On order "}),el("b",{class:"num",text:String((alloc||{})[p.sku]||0)})]),
      p.active===false?el("span",{class:"chip grey",text:"Hidden"}):null])]),
-   el("button",{class:"icobtn",type:"button",text:"\u270e","aria-label":"Edit "+p.sku,onclick:()=>productSheet(p)})])}
+   canEdit()?el("button",{class:"icobtn",type:"button",text:"\u270e","aria-label":"Edit "+p.sku,onclick:()=>productSheet(p)}):null])}
 
 function renderAdminList(){const old=document.getElementById("admList");if(!old)return;
  let list=ST.products.slice().sort((a,b)=>(a.sku||"").localeCompare(b.sku||""));
@@ -549,7 +587,7 @@ function bulkStockSheet(){const c=cfg();
 function ownerName(id){const s=ST.staff.find(x=>x.id===id);return s?s.name:""}
 
 function adminParties(host){
- host.append(el("button",{class:"btn",type:"button",text:"+ Add party",onclick:()=>partyEdit(null)}));
+ if(canEdit())host.append(el("button",{class:"btn",type:"button",text:"+ Add party",onclick:()=>partyEdit(null)}));
  const search=el("input",{type:"search",value:ST.pqp||"",placeholder:"Filter by party, city, contact or GST",autocomplete:"off","aria-label":"Filter parties",
   style:"width:100%;margin-top:14px;padding:11px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);outline:0;font-size:15px",
   oninput:e=>{ST.pqp=e.target.value;drawP()}});
@@ -571,7 +609,7 @@ function adminParties(host){
      el("span",{},[el("i",{text:"Owner "}),el("b",{text:ownerName(p.owner_id)||p.owner_name||"Unassigned"})]),
      p.gstin?el("span",{},[el("i",{text:"GST "}),el("b",{text:p.gstin})]):el("span",{class:"chip low",text:"No GST"}),
      p.active===false?el("span",{class:"chip grey",text:"Hidden"}):null])]),
-   el("button",{class:"icobtn",type:"button",text:"\u270e","aria-label":"Edit "+p.name,onclick:()=>partyEdit(p)})]));
+   canEdit()?el("button",{class:"icobtn",type:"button",text:"\u270e","aria-label":"Edit "+p.name,onclick:()=>partyEdit(p)}):null]));
   foot.textContent=rows.length>LIM?("Showing the first "+LIM+" of "+rows.length+". Use the filter to narrow it down."):""}
  drawP();
  host.append(el("button",{class:"btn ghost",type:"button",text:"Export parties (CSV)",style:"margin-top:14px",onclick:exportParties}));
@@ -626,13 +664,13 @@ function adminOrders(host){
  host.append(el("div",{class:"sect",text:"All orders ("+ST.orders.length+")"}));
  const card=el("div",{class:"card"});
  if(!ST.orders.length)card.append(el("div",{class:"empty",text:"No orders yet."}));
- for(const o of ST.orders.slice(0,150))card.append(orderRow(o,true));
+ for(const o of ST.orders.slice(0,150))card.append(orderRow(o,canEdit()));
  host.append(card);
  host.append(el("button",{class:"btn ghost",type:"button",text:"Export orders (CSV for Excel)",style:"margin-top:14px",onclick:exportOrders}));
  host.append(el("button",{class:"btn ghost",type:"button",text:"Export catalogue + stock (CSV)",style:"margin-top:8px",onclick:exportStock}))}
 
 function adminTeam(host){
- host.append(el("button",{class:"btn",type:"button",text:"+  Add salesperson",onclick:()=>staffSheet(null)}));
+ if(canEdit())host.append(el("button",{class:"btn",type:"button",text:"+  Add salesperson",onclick:()=>staffSheet(null)}));
  host.append(el("div",{class:"sect",text:"Sales team ("+ST.staff.length+")"}));
  const card=el("div",{class:"card"});
  if(!ST.staff.length)card.append(el("div",{class:"empty",text:"Nobody added yet."}));
@@ -643,9 +681,9 @@ function adminTeam(host){
    el("div",{class:"pname",text:p.name}),
    el("div",{class:"psku",text:(p.region||"Sales")+" \u00b7 "+(counts[p.id]||0)+" orders"}),
    el("div",{class:"sgrid"},[
-    p.role==="senior"?el("span",{class:"chip ok",text:"Senior \u2014 sees all orders"}):el("span",{class:"chip grey",text:"Sees own orders only"}),
+    isSeniorRole(p.role)?el("span",{class:"chip ok",text:roleLabel(p.role)+" \u2014 sees all orders"}):el("span",{class:"chip grey",text:"Sees own orders only"}),
     p.email?el("span",{class:"chip grey",text:p.email}):null])]),
-  el("button",{class:"icobtn",type:"button",text:"\u270e","aria-label":"Edit "+p.name,onclick:()=>staffSheet(p)})]));
+  canEdit()?el("button",{class:"icobtn",type:"button",text:"\u270e","aria-label":"Edit "+p.name,onclick:()=>staffSheet(p)}):null]));
  host.append(card);
  host.append(el("div",{class:"note",text:"Logins are created in your Supabase dashboard (Authentication \u2192 Users), then linked here. The senior sees every order and can filter by person; the others see only what they booked themselves."}))}
 
@@ -729,7 +767,7 @@ async function loadAll(){
   ST.config=se.data||null;
   ST.parties=pt.data||[];ST.loaded.pt=true;
   if(ST.partyId&&!ST.parties.some(x=>x.id===ST.partyId))ST.partyId=null;
-  if(ST.meRole==="admin"){
+  if(isSenior()){
    const v=await sb.from("stock_private").select("*");
    const m={};(v.data||[]).forEach(r=>m[r.sku]=r.real_qty);ST.vault=m}
   banner("");render()}
@@ -823,7 +861,7 @@ function exportStock(){const alloc=allocated();
 "use strict";
 /* ---------------- sign in ---------------- */
 function initials(n){return String(n||"?").trim().split(/\s+/).map(w=>w[0]).join("").slice(0,2).toUpperCase()}
-function isSeniorRole(r){return r==="senior"||r==="admin"}
+function isSeniorRole(r){return r==="senior"||r==="admin"||r==="owner"}
 
 function openGate(){ST.gate=true;renderGate()}
 function closeGate(){ST.gate=false;const g=document.getElementById("gate");if(g)g.remove()}

@@ -178,6 +178,9 @@ h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
 .sheet h3{font-size:17px;margin-bottom:14px}
 .statrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .statrow button{font-size:12px;font-weight:600;padding:6px 11px;border-radius:99px;border:1px solid var(--line);background:var(--sunk);color:var(--ink2)}
+.statrow button.goahead{background:var(--brand);border-color:var(--brand);color:#fff;padding:8px 18px;font-size:13px}
+@media (prefers-color-scheme:dark){.statrow button.goahead{color:#0d1114}}
+.waiting{background:var(--amber-soft);color:var(--amber);border-radius:var(--r);padding:11px 14px;font-size:13px;font-weight:600;margin-bottom:10px}
 .note{font-size:12px;color:var(--mute);line-height:1.5;padding:10px 2px}
 </style>
 <main class="wrap view hide" id="vAdmin"></main>
@@ -384,6 +387,7 @@ function renderTotals(){const t=$("#cartTotals");if(!t)return;t.textContent="";
 
 function isSenior(){return ST.meRole==="senior"||ST.meRole==="admin"||ST.meRole==="owner"}
 function canEdit(){return ST.meRole==="admin"}
+function canApprove(){return ST.meRole==="admin"||ST.meRole==="senior"}
 function roleLabel(r){return r==="admin"?"Office":r==="owner"?"Owner":r==="senior"?"Senior":"Sales"}
 function myRegion(){const p=ST.staff.find(x=>x.id===ST.meId);return p?(p.region||""):""}
 
@@ -399,7 +403,10 @@ function renderOrders(){const box=$("#ordList");if(busy(box))return;box.textCont
  if(isSenior()){if(ST.ordFilter&&ST.ordFilter!=="all")list=list.filter(o=>(o.salespersonId||"")===ST.ordFilter)}
  else list=list.filter(o=>(o.salespersonId||"")===ST.meId);
  if(!list.length){box.append(el("div",{class:"empty"},[el("b",{text:"No orders here yet"}),"Orders placed here will show up in this list."]));return}
- for(const o of list.slice(0,150))box.append(orderRow(o,false))}
+ const pend=list.filter(o=>o.status==="new").length;
+ if(pend&&canApprove())box.append(el("div",{class:"waiting",text:pend+(pend===1?" order is":" orders are")+" waiting for your go-ahead."}));
+ list=list.slice().sort((a,b)=>(a.status==="new"?0:1)-(b.status==="new"?0:1));
+ for(const o of list.slice(0,150))box.append(orderRow(o))}
 
 function monthStart(){const d=new Date();return new Date(d.getFullYear(),d.getMonth(),1).toISOString()}
 function renderTeamCard(){const box=$("#teamCard");if(!box)return;
@@ -410,7 +417,8 @@ function renderTeamCard(){const box=$("#teamCard");if(!box)return;
  const rows=people.map(s=>{
   const mine=ST.orders.filter(o=>(o.salespersonId||"")===s.id&&(!since||String(o.createdAt||"")>=since));
   return {s:s,n:mine.length,val:mine.reduce((t,o)=>t+(Number(o.total)||0),0),
-          open:mine.filter(o=>OPEN.indexOf(o.status)>=0).length}})
+          open:mine.filter(o=>OPEN.indexOf(o.status)>=0).length,
+          pend:mine.filter(o=>o.status==="new").length}})
   .sort((a,b)=>b.val-a.val||b.n-a.n);
  const tot=rows.reduce((t,r)=>({n:t.n+r.n,val:t.val+r.val,open:t.open+r.open}),{n:0,val:0,open:0});
  const seg=el("div",{class:"segs"},[["month","This month"],["all","All time"]].map(o=>
@@ -426,25 +434,41 @@ function renderTeamCard(){const box=$("#teamCard");if(!box)return;
    el("div",{class:"sgrid"},[
     el("span",{},[el("i",{text:"Orders "}),el("b",{class:"num",text:String(r.n)})]),
     el("span",{},[el("i",{text:"Value "}),el("b",{class:"num",text:money(r.val)})]),
-    r.open?el("span",{class:"chip low",text:r.open+" open"}):null])])]));
+    r.pend?el("span",{class:"chip low",text:r.pend+" to approve"}):null,
+    r.open?el("span",{class:"chip grey",text:r.open+" open"}):null])])]));
  card.append(el("div",{class:"tot grand"},[
   el("span",{text:ST.teamSpan==="month"?"Team this month":"Team, all time"}),
   el("span",{class:"num",text:tot.n+(tot.n===1?" order ":" orders ")+"\u00b7 "+money(tot.val)})]));
  box.append(el("div",{class:"sect",style:"padding-top:4px",text:"Team"}),seg,card)}
 
+const SLABEL={"new":"Waiting for approval",confirmed:"Approved",dispatched:"Dispatched",cancelled:"Declined"};
+const SACTION={"new":"Send back",confirmed:"Go ahead",dispatched:"Mark dispatched",cancelled:"Decline"};
 function statusChip(s){const m={"new":"low",confirmed:"ok",dispatched:"grey",cancelled:"out"};
- return el("span",{class:"chip "+(m[s]||"grey"),text:(s||"new").charAt(0).toUpperCase()+(s||"new").slice(1)})}
+ return el("span",{class:"chip "+(m[s]||"grey"),text:SLABEL[s]||s||"Waiting for approval"})}
 
-function orderRow(o,admin){const items=el("div",{class:"items"},
+function orderRow(o){const items=el("div",{class:"items"},
   (o.items||[]).map(it=>el("div",{},[el("span",{text:it.qty+" \u00d7 "+it.sku+(it.name?" \u00b7 "+it.name:"")}),el("span",{text:money(it.qty*(Number(it.price)||0))})])));
  const foot=el("div",{class:"note",text:[o.salesperson?"By "+o.salesperson+(o.region?" ("+o.region+")":""):"",fmtDate(o.createdAt),o.city||"",o.party_contact||"",o.phone||"",o.party_gstin?"GST "+o.party_gstin:"",o.party_address||"",o.note?"Note: "+o.note:""].filter(Boolean).join("  \u00b7  ")});
+ const stamp=o.approved_at?el("div",{class:"note",style:"padding:4px 0 0",
+  text:"Approved by "+(ownerName(o.approved_by)||"the office")+"  \u00b7  "+fmtDate(o.approved_at)}):null;
  const kids=[el("div",{class:"hd"},[el("span",{class:"id",text:o.id}),statusChip(o.status),el("span",{class:"amt",text:money(o.total)})]),
-  el("div",{class:"cust",text:o.customer||"(no customer name)"}),items,foot];
- if(admin){const bar=el("div",{class:"statrow"});
-  for(const s of STATUS){if(s===o.status)continue;
-   bar.append(el("button",{type:"button",text:s==="dispatched"?"Mark dispatched":"Mark "+s,onclick:()=>setStatus(o,s)}))}
-  kids.push(bar)}
+  el("div",{class:"cust",text:o.customer||"(no customer name)"}),items,foot,stamp];
+ const bar=el("div",{class:"statrow"});let any=false;
+ if(canApprove()&&o.status==="new"){
+  bar.append(el("button",{class:"goahead",type:"button",text:"Go ahead",onclick:()=>approveOrder(o)}));
+  bar.append(el("button",{type:"button",text:"Decline",onclick:()=>setStatus(o,"cancelled")}));any=true}
+ if(canEdit()){
+  for(const s of STATUS){
+   if(s===o.status)continue;
+   if(o.status==="new"&&(s==="confirmed"||s==="cancelled"))continue;
+   bar.append(el("button",{type:"button",text:SACTION[s]||("Mark "+s),onclick:()=>setStatus(o,s)}));any=true}}
+ if(any)kids.push(bar);
  return el("div",{class:"ord"},kids)}
+
+async function approveOrder(o){
+ try{const a=await sb.from("orders").update({status:"confirmed",approved_by:ST.meId,approved_at:new Date().toISOString()}).eq("id",o.id);
+  if(a.error)throw a.error;await loadAll();toast(o.id+" approved")}
+ catch(e){toast(errMsg(e))}}
 </script>
 
 <script>
@@ -664,7 +688,7 @@ function adminOrders(host){
  host.append(el("div",{class:"sect",text:"All orders ("+ST.orders.length+")"}));
  const card=el("div",{class:"card"});
  if(!ST.orders.length)card.append(el("div",{class:"empty",text:"No orders yet."}));
- for(const o of ST.orders.slice(0,150))card.append(orderRow(o,canEdit()));
+ for(const o of ST.orders.slice(0,150))card.append(orderRow(o));
  host.append(card);
  host.append(el("button",{class:"btn ghost",type:"button",text:"Export orders (CSV for Excel)",style:"margin-top:14px",onclick:exportOrders}));
  host.append(el("button",{class:"btn ghost",type:"button",text:"Export catalogue + stock (CSV)",style:"margin-top:8px",onclick:exportStock}))}

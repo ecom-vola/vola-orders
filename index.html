@@ -209,20 +209,31 @@ h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
 .sl td.n{text-align:right;font-variant-numeric:tabular-nums}
 .sl .sign{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:16px}
 .sl .sign div{border-top:1px solid #999;padding-top:5px;font-size:10px;color:#333}
-.lbl{border:2px solid #111;border-radius:4px;padding:12px 14px;margin-bottom:12px;page-break-inside:avoid;break-inside:avoid;color:#111}
-.lbl .hd{font-size:9.5px;font-weight:700;letter-spacing:.14em;color:#555;margin-bottom:2px}
-.lbl .co{font-size:13px;font-weight:700;line-height:1.3}
-.lbl .ad{font-size:10.5px;line-height:1.4}
-.lbl .to{font-size:17px;font-weight:700;line-height:1.25}
-.lbl .toad{font-size:12px;line-height:1.4;margin-top:2px}
-.lbl hr{border:0;border-top:1px solid #bbb;margin:9px 0}
-.lbl .gr{display:grid;grid-template-columns:1fr 1fr;gap:4px 14px;font-size:11px}
-.lbl .gr span i{font-style:normal;color:#555;display:inline-block;min-width:74px}
-.lbl .big{font-size:20px;font-weight:800;letter-spacing:.02em}
-.lbl table{width:100%;border-collapse:collapse;font-size:10.5px;margin-top:5px}
-.lbl td{border-bottom:1px dotted #bbb;padding:2px 0}
-.lbl td.q{text-align:right;font-variant-numeric:tabular-nums;font-weight:700;width:44px}
-.lbl .wr{border-bottom:1px solid #111;display:inline-block;min-width:74px}
+.lbl{width:4in;height:6in;padding:.15in .16in;border:1pt solid #111;margin:0 auto 14px;color:#111;
+ display:flex;flex-direction:column;overflow:hidden;background:#fff;font-family:Inter,system-ui,sans-serif}
+.lbl .hd{font-size:7pt;font-weight:700;letter-spacing:.12em;color:#444;border-bottom:.5pt solid #999;padding-bottom:1pt;margin-bottom:3pt}
+.lbl .co{font-size:12pt;font-weight:800;line-height:1.15}
+.lbl .ad{font-size:7.5pt;line-height:1.3}
+.lbl .gst{font-size:7.5pt;font-weight:700;margin-top:2pt}
+.lbl .to{font-size:17pt;font-weight:800;line-height:1.1;margin-bottom:2pt}
+.lbl .toad{font-size:9.5pt;line-height:1.3}
+.lbl .sec{margin-bottom:6pt}
+.lbl .gr{display:grid;grid-template-columns:1fr 1fr;gap:3pt 8pt;font-size:8pt;margin-bottom:4pt;align-items:start}
+.lbl .gr>span{display:flex;gap:4pt;align-items:baseline;min-width:0}
+.lbl .gr>span i{font-style:normal;color:#555;flex:0 0 .58in}
+.lbl .gr>span b,.lbl .gr>span>span{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.25}
+.lbl .carton{font-size:21pt;font-weight:800;letter-spacing:.01em;text-align:center;
+ border-top:1pt solid #111;border-bottom:1pt solid #111;padding:4pt 0;margin-bottom:5pt}
+.lbl .body{flex:1;min-height:0;overflow:hidden}
+.lbl table{width:100%;border-collapse:collapse;font-size:8pt}
+.lbl td{border-bottom:.5pt dotted #aaa;padding:1.5pt 0;vertical-align:top}
+.lbl td.q{text-align:right;font-variant-numeric:tabular-nums;font-weight:700;width:.42in}
+.lbl .wr{border-bottom:.75pt solid #111;display:inline-block;min-width:.6in}
+@media print{
+ .slip.lb{padding:0}
+ .slip.lb .lbl{margin:0;border:0;page-break-after:always;break-after:page}
+ .slip.lb .lbl:last-child{page-break-after:auto;break-after:auto}
+}
 @media print{body>*{display:none!important}body>.slip{display:block!important;position:static;padding:0}.slipbar{display:none!important}@page{size:A4;margin:10mm}}
 .note{font-size:12px;color:var(--mute);line-height:1.5;padding:10px 2px}
 </style>
@@ -738,12 +749,18 @@ function openSlip(o){
   o.note?el("div",{style:"margin-top:10px;font-size:10.5px",text:"Note for packing: "+o.note}):null,
   el("div",{class:"sign"},[el("div",{text:"Prepared by (sales)"}),el("div",{text:"Checked by (dispatch)"}),
    el("div",{text:"Packed by"}),el("div",{text:"Checked by (warehouse)"})])]);
+ setPageSize("@media print{@page{size:A4;margin:10mm}}");
  const wrap=el("div",{class:"slip"},[
   el("div",{class:"slipbar"},[
-   el("button",{class:"pr",type:"button",text:"Print / Save as PDF",onclick:()=>window.print()}),
-   el("button",{type:"button",text:"Close",onclick:()=>wrap.remove()})]),
+   el("button",{class:"pr",type:"button",text:"Print / Save as PDF  (A4)",onclick:()=>window.print()}),
+   el("button",{type:"button",text:"Close",onclick:()=>{clearPageSize();wrap.remove()}})]),
   body]);
  document.body.append(wrap)}
+
+function setPageSize(css){let s=document.getElementById("pgsize");
+ if(!s){s=document.createElement("style");s.id="pgsize";document.head.appendChild(s)}
+ s.textContent=css}
+function clearPageSize(){const s=document.getElementById("pgsize");if(s)s.textContent=""}
 
 function co(){const c=ST.config||{};return {
  name:c.legal_name||c.company||"",gstin:c.gstin||"",phone:c.phone||"",email:c.email||"",
@@ -792,34 +809,36 @@ function openLabels(o){
  for(let n=1;n<=N;n++){
   const mine=items.filter((it,i)=>cartonOf(o,i)===n);
   const packs=mine.reduce((t,x)=>t+(Number(x.qty)||0),0);
-  const shown=mine.slice(0,4),extra=mine.length-shown.length;
+  const shown=mine.slice(0,6),extra=mine.length-shown.length;
   blocks.push(el("div",{class:"lbl"},[
-   el("div",{class:"hd",text:"FROM"}),
-   el("div",{class:"co",text:c.name}),
-   el("div",{class:"ad",text:c.addr}),
-   el("div",{class:"ad",text:["GSTIN: "+c.gstin,c.phone?"Ph: "+c.phone:""].filter(Boolean).join("     ")}),
-   el("hr"),
-   el("div",{class:"hd",text:"SHIP TO"}),
-   el("div",{class:"to",text:o.customer||""}),
-   el("div",{class:"toad",text:o.party_address||""}),
-   el("div",{class:"toad",text:[o.party_contact,o.phone,o.party_gstin?"GSTIN: "+o.party_gstin:""].filter(Boolean).join("    ")}),
-   el("hr"),
+   el("div",{class:"sec"},[
+    el("div",{class:"hd",text:"FROM"}),
+    el("div",{class:"co",text:c.name}),
+    el("div",{class:"ad",text:c.addr}),
+    el("div",{class:"gst",text:["GSTIN: "+c.gstin,c.phone?"Ph: "+c.phone:""].filter(Boolean).join("    ")})]),
+   el("div",{class:"sec"},[
+    el("div",{class:"hd",text:"SHIP TO"}),
+    el("div",{class:"to",text:o.customer||""}),
+    el("div",{class:"toad",text:o.party_address||""}),
+    el("div",{class:"toad",text:[o.party_contact,o.phone].filter(Boolean).join("    ")}),
+    o.party_gstin?el("div",{class:"gst",text:"GSTIN: "+o.party_gstin}):null]),
    el("div",{class:"gr"},[
     el("span",{},[el("i",{text:"Order no."}),el("b",{text:o.id})]),
     el("span",{},[el("i",{text:"Packs"}),el("b",{text:String(packs)})]),
     el("span",{},[el("i",{text:"Transport"}),el("b",{text:o.transport||"\u2014"})]),
     el("span",{},[el("i",{text:"Net wt (kg)"}),el("span",{class:"wr"})])]),
-   el("div",{style:"margin-top:7px"},[el("span",{class:"big",text:"CARTON "+n+" of "+N})]),
-   el("hr"),
-   el("div",{class:"hd",text:"CONTENTS"}),
-   el("table",{},[el("tbody",{},shown.map(it=>el("tr",{},[
-     el("td",{text:(it.sku||"")+"  "+(it.name||"")}),el("td",{class:"q",text:String(it.qty||"")})])))]),
-   extra>0?el("div",{style:"font-size:10.5px;margin-top:4px",text:"+ "+extra+" more in this carton"}):null,
-   mine.length?null:el("div",{style:"font-size:10.5px;margin-top:4px;color:#777",text:"(nothing assigned to this carton)"})]))}
- const wrap=el("div",{class:"slip"},[
+   el("div",{class:"carton",text:"CARTON "+n+" OF "+N}),
+   el("div",{class:"body"},[
+    el("div",{class:"hd",text:"CONTENTS"}),
+    el("table",{},[el("tbody",{},shown.map(it=>el("tr",{},[
+      el("td",{text:(it.sku||"")+"  "+(it.name||"")}),el("td",{class:"q",text:String(it.qty||"")})])))]),
+    extra>0?el("div",{style:"font-size:8pt;margin-top:3pt;font-weight:600",text:"+ "+extra+" more in this carton"}):null,
+    mine.length?null:el("div",{style:"font-size:8pt;margin-top:3pt;color:#777",text:"(nothing assigned to this carton)"})])]))}
+ setPageSize("@media print{@page{size:4in 6in;margin:0}}");
+ const wrap=el("div",{class:"slip lb"},[
   el("div",{class:"slipbar"},[
-   el("button",{class:"pr",type:"button",text:"Print "+N+" label"+(N===1?"":"s"),onclick:()=>window.print()}),
-   el("button",{type:"button",text:"Close",onclick:()=>wrap.remove()})]),
+   el("button",{class:"pr",type:"button",text:"Print "+N+" label"+(N===1?"":"s")+"  (4\u00d76 in)",onclick:()=>window.print()}),
+   el("button",{type:"button",text:"Close",onclick:()=>{clearPageSize();wrap.remove()}})]),
   el("div",{},blocks)]);
  document.body.append(wrap)}
 

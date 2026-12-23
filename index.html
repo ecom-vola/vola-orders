@@ -281,7 +281,7 @@ h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
 "use strict";
 const ST={products:[],orders:[],vault:{},config:null,cart:[],qty:{},view:"vOrder",isAdmin:false,atab:"dash",ordFilter:"all",coll:"",pq:"",pqp:"",teamSpan:"month",parties:[],partyId:null,staff:[],me:"",meId:"",meRole:"",gate:true,gateStep:"list",db:null,dl:null,loaded:{p:false,o:false,s:false,pt:false},editSku:null};
 const DEF={company:"Vola Order Desk",currency:"INR",locale:"en-IN",low:5,capPct:20,capMax:50};
-const BUILD="2026-12-23.4";
+const BUILD="2026-12-23.5";
 const STATUS=["new","confirmed","dispatched","completed","cancelled"];
 const OPEN=["new","confirmed"];
 
@@ -1249,13 +1249,17 @@ async function placeOrder(){
  for(const l of ST.cart){const p=ST.products.find(x=>x.sku===l.sku);
   if(!p||p.active===false){toast(l.sku+" is no longer on sale");return}
   if(l.qty>avail(p,alloc)){toast("Only "+avail(p,alloc)+" left of "+l.sku);renderCart();return}}
- const id="ORD-"+new Date().toISOString().slice(2,10).replace(/-/g,"")+"-"+Math.random().toString(36).slice(2,6).toUpperCase();
+ const btn0=$("#placeBtn");btn0.disabled=true;btn0.textContent="Getting order no…";
+ let id;
+ try{const r=await sb.rpc("next_order_no");if(r.error)throw r.error;id=r.data}
+ catch(e){toast(errMsg(e));btn0.disabled=false;btn0.textContent="Place order";return}
+ if(!id){toast("Could not get an order number");btn0.disabled=false;btn0.textContent="Place order";return}
  const order={id:id,items:ST.cart.map(l=>({sku:l.sku,name:l.name,qty:l.qty,price:l.price,unit:l.unit})),
   total:cartTotal(),customer:pt.name,phone:pt.contact_phone||"",city:pt.city||"",
   party_id:pt.id,party_gstin:pt.gstin||"",party_address:pt.address||"",party_contact:pt.contact_name||"",
   note:($("#cNote").value||"").trim(),salesperson:ST.me,salesperson_id:ST.meId,region:myRegion(),
   status:"new",stock_applied:false};
- const btn=$("#placeBtn");btn.disabled=true;btn.textContent="Placing…";
+ const btn=btn0;btn.textContent="Placing…";
  try{const a=await sb.from("orders").insert(order);if(a.error)throw a.error;
   ST.cart=[];ST.partyId=null;$("#cNote").value="";
   await loadAll();toast("Order "+id+" placed");show("vOrders");snap()}

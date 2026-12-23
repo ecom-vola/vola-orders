@@ -282,7 +282,7 @@ h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
 "use strict";
 const ST={products:[],orders:[],vault:{},config:null,cart:[],qty:{},view:"vOrder",isAdmin:false,atab:"dash",ordFilter:"all",coll:"",pq:"",pqp:"",pqd:"",rateParty:null,partyRates:{},orderRates:{},teamSpan:"month",parties:[],partyId:null,staff:[],me:"",meId:"",meRole:"",gate:true,gateStep:"list",db:null,dl:null,loaded:{p:false,o:false,s:false,pt:false},editSku:null};
 const DEF={company:"Vola Order Desk",currency:"INR",locale:"en-IN",low:5,capPct:20,capMax:50};
-const BUILD="2026-12-23.7";
+const BUILD="2026-12-23.8";
 const STATUS=["new","confirmed","dispatched","completed","cancelled"];
 const OPEN=["new","confirmed"];
 
@@ -327,7 +327,7 @@ function renderHead(){const c=cfg();$("#coName").textContent=c.company||DEF.comp
 function renderBar(){const n=ST.cart.reduce((s,x)=>s+x.qty,0);const b=$("#cartBadge");
  b.classList.toggle("hide",!n);b.textContent=String(n);
  $("#cbCount").textContent=n+(n===1?" item":" items");
- $("#cbTotal").textContent=money(cartTotal());
+ $("#cbTotal").textContent=showNet()?money(cartNet()):money(cartTotal());
  $("#cartbar").classList.toggle("hide",!(n&&ST.view==="vOrder"))}
 
 function renderResults(){const box=$("#results");if(busy(box))return;box.textContent="";
@@ -360,7 +360,9 @@ function productRow(p,alloc){const free=freeFor(p,alloc);
  const dec=el("button",{type:"button",text:"\u2212","aria-label":"Decrease",onclick:()=>{const v=Math.max(1,(parseInt(inp.value,10)||1)-1);ST.qty[p.sku]=v;inp.value=String(v)}});
  const inc=el("button",{type:"button",text:"+","aria-label":"Increase",onclick:()=>{const v=Math.min(Math.max(1,free),(parseInt(inp.value,10)||1)+1);ST.qty[p.sku]=v;inp.value=String(v)}});
  const btn=el("button",{class:"add",type:"button",text:free>0?"Add":"—",disabled:free<=0?"":null,onclick:e=>{addToCart(p,parseInt(inp.value,10)||1);e.target.classList.add("added");setTimeout(()=>e.target.classList.remove("added"),320)}});
- const meta=el("div",{class:"pmeta"},[el("span",{class:"price",text:p.price?money(p.price):"Price not set"}),p.collection?el("span",{class:"chip grey",text:p.collection}):null,p.unit?el("span",{class:"chip grey",text:"per "+p.unit}):null,stockChip(p,alloc),inCart(p.sku)?el("span",{class:"chip ok",text:inCart(p.sku)+" in cart"}):null]);
+ const meta=el("div",{class:"pmeta"},[el("span",{class:"price",text:p.price?money(p.price):"Price not set"}),
+  (showNet()&&p.price)?el("span",{class:"chip ok",text:"Net "+money(netOf(p.price,ST.partyId))}):null,
+  p.collection?el("span",{class:"chip grey",text:p.collection}):null,p.unit?el("span",{class:"chip grey",text:"per "+p.unit}):null,stockChip(p,alloc),inCart(p.sku)?el("span",{class:"chip ok",text:inCart(p.sku)+" in cart"}):null]);
  return el("div",{class:"row"},[el("div",{class:"main"},[el("div",{class:"pname",text:p.name||p.sku}),el("div",{class:"psku",text:p.sku}),meta]),
   el("div",{style:"display:flex;flex-direction:column;gap:8px;align-items:flex-end"},[free>0?el("div",{class:"stepper"},[dec,inp,inc]):null,btn])]) }
 
@@ -379,10 +381,13 @@ function renderCart(){const box=$("#cartList");if(busy(box))return;box.textConte
  for(const line of ST.cart){const p=ST.products.find(x=>x.sku===line.sku)||{sku:line.sku,sellable:0};
   const ceiling=Math.max(0,avail(p,alloc));
   const lineTot=el("span",{class:"chip grey",text:"= "+money(line.qty*line.price)});
-  const sync=()=>{lineTot.textContent="= "+money(line.qty*line.price);renderTotals();renderBar();snap()};
+  const lineNet=showNet()?el("span",{class:"chip ok",text:"net "+money(line.qty*netOf(line.price,ST.partyId))}):null;
+  const sync=()=>{lineTot.textContent="= "+money(line.qty*line.price);
+   if(lineNet)lineNet.textContent="net "+money(line.qty*netOf(line.price,ST.partyId));
+   renderTotals();renderBar();snap()};
   const inp=el("input",{type:"number",min:"1",value:String(line.qty),"aria-label":"Quantity for "+line.sku,oninput:e=>{let v=parseInt(e.target.value||"1",10);if(isNaN(v)||v<1)v=1;if(v>ceiling){v=ceiling;toast("Only "+ceiling+" available")}line.qty=v;e.target.value=String(v);sync()}});
   box.append(el("div",{class:"row"},[el("div",{class:"main"},[el("div",{class:"pname",text:line.name}),el("div",{class:"psku",text:line.sku}),
-   el("div",{class:"pmeta"},[el("span",{class:"price",text:money(line.price)}),lineTot])]),
+   el("div",{class:"pmeta"},[el("span",{class:"price",text:money(line.price)}),lineTot,lineNet])]),
    el("div",{style:"display:flex;flex-direction:column;gap:8px;align-items:flex-end"},[
     el("div",{class:"stepper"},[el("button",{type:"button",text:"\u2212",onclick:()=>{line.qty=Math.max(1,line.qty-1);inp.value=String(line.qty);sync()}}),inp,el("button",{type:"button",text:"+",onclick:()=>{if(line.qty+1>ceiling){toast("Only "+ceiling+" available");return}line.qty++;inp.value=String(line.qty);sync()}})]),
     el("button",{class:"lnk",type:"button",text:"Remove",onclick:()=>{ST.cart=ST.cart.filter(x=>x!==line);render();snap()}})])]))}
@@ -398,6 +403,7 @@ function renderParty(){const box=$("#partyCard");if(!box||busy(box))return;box.t
   const det=el("div",{class:"pdet"},[
    p.address?el("span",{},[el("i",{text:"Address"}),document.createTextNode(p.address)]):null,
    el("span",{},[el("i",{text:"GST"}),p.gstin?el("b",{text:p.gstin}):el("span",{class:"chip low",text:"Not on file"})]),
+   isSenior()?el("span",{},[el("i",{text:"Discount"}),discOf(p.id)>0?el("b",{text:discOf(p.id)+"% off MRP"}):el("span",{class:"chip grey",text:"None set"})]):null,
    p.contact_name?el("span",{},[el("i",{text:"Contact"}),el("b",{text:p.contact_name})]):null,
    p.contact_phone?el("span",{},[el("i",{text:"Phone"}),el("b",{text:p.contact_phone})]):null,
    partyLine(p)?el("span",{},[el("i",{text:"City"}),document.createTextNode(partyLine(p))]):null]);
@@ -439,13 +445,19 @@ function partySheet(){
 function renderTotals(){const t=$("#cartTotals");if(!t)return;t.textContent="";
  if(!ST.cart.length)return;
  t.append(el("div",{class:"tot"},[el("span",{text:"Items"}),el("span",{class:"num",text:String(ST.cart.reduce((s,x)=>s+x.qty,0))})]));
- t.append(el("div",{class:"tot grand"},[el("span",{text:"Order total"}),el("span",{class:"num",text:money(cartTotal())})]))}
+ if(showNet()){
+  t.append(el("div",{class:"tot"},[el("span",{text:"Order total (MRP)"}),el("span",{class:"num",text:money(cartTotal())})]));
+  t.append(el("div",{class:"tot"},[el("span",{text:"Discount"}),el("span",{class:"num",text:discOf(ST.partyId)+"% off MRP"})]));
+  t.append(el("div",{class:"tot grand"},[el("span",{text:"Net value"}),el("span",{class:"num",text:money(cartNet())})]))}
+ else t.append(el("div",{class:"tot grand"},[el("span",{text:"Order total"}),el("span",{class:"num",text:money(cartTotal())})]))}
 
 function isSenior(){return ["senior","admin","owner","support"].indexOf(ST.meRole)>=0}
 function canDispatch(){return ST.meRole==="admin"||ST.meRole==="support"}
 function canSetDiscount(){return ST.meRole==="admin"||ST.meRole==="senior"}
 function discOf(partyId){const v=ST.partyRates[partyId];return v==null?0:Number(v)||0}
 function netOf(price,partyId){return (Number(price)||0)*(100-discOf(partyId))/100}
+function showNet(){return isSenior()&&ST.partyId!=null&&discOf(ST.partyId)>0}
+function cartNet(){return ST.cart.reduce((s,x)=>s+x.qty*netOf(x.price,ST.partyId),0)}
 function canEdit(){return ST.meRole==="admin"}
 function canApprove(){return ST.meRole==="admin"||ST.meRole==="senior"}
 function roleLabel(r){return r==="admin"?"Office":r==="owner"?"Owner":r==="senior"?"Senior":r==="support"?"Support":"Sales"}

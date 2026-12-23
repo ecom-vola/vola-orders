@@ -281,7 +281,7 @@ h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
 "use strict";
 const ST={products:[],orders:[],vault:{},config:null,cart:[],qty:{},view:"vOrder",isAdmin:false,atab:"dash",ordFilter:"all",coll:"",pq:"",pqp:"",teamSpan:"month",parties:[],partyId:null,staff:[],me:"",meId:"",meRole:"",gate:true,gateStep:"list",db:null,dl:null,loaded:{p:false,o:false,s:false,pt:false},editSku:null};
 const DEF={company:"Vola Order Desk",currency:"INR",locale:"en-IN",low:5,capPct:20,capMax:50};
-const BUILD="2026-12-23.5";
+const BUILD="2026-12-23.6";
 const STATUS=["new","confirmed","dispatched","completed","cancelled"];
 const OPEN=["new","confirmed"];
 
@@ -534,13 +534,17 @@ function orderRow(o){const items=el("div",{class:"items"},
  if(any)kids.push(bar);
  return el("div",{class:"ord"},kids)}
 
+function notify(orderId,event){
+ try{const p=sb.functions.invoke("notify",{body:{order_id:orderId,event:event}});
+  if(p&&p.catch)p.catch(function(){})}catch(e){}}
+
 async function dispatchOrder(o){
  try{const a=await sb.from("orders").update({status:"dispatched",dispatched_by:ST.meId,dispatched_at:new Date().toISOString()}).eq("id",o.id);
-  if(a.error)throw a.error;await loadAll();toast(o.id+" dispatched")}
+  if(a.error)throw a.error;notify(o.id,"dispatched");await loadAll();toast(o.id+" dispatched")}
  catch(e){toast(errMsg(e))}}
 async function completeOrder(o){
  try{const a=await sb.from("orders").update({status:"completed",completed_by:ST.meId,completed_at:new Date().toISOString()}).eq("id",o.id);
-  if(a.error)throw a.error;await loadAll();toast(o.id+" complete")}
+  if(a.error)throw a.error;notify(o.id,"completed");await loadAll();toast(o.id+" complete")}
  catch(e){toast(errMsg(e))}}
 
 function invoiceSheet(o){const f={};
@@ -579,7 +583,7 @@ async function openInvoice(o){
 
 async function approveOrder(o){
  try{const a=await sb.from("orders").update({status:"confirmed",approved_by:ST.meId,approved_at:new Date().toISOString()}).eq("id",o.id);
-  if(a.error)throw a.error;await loadAll();toast(o.id+" approved")}
+  if(a.error)throw a.error;notify(o.id,"approved");await loadAll();toast(o.id+" approved")}
  catch(e){toast(errMsg(e))}}
 </script>
 
@@ -1262,7 +1266,7 @@ async function placeOrder(){
  const btn=btn0;btn.textContent="Placing…";
  try{const a=await sb.from("orders").insert(order);if(a.error)throw a.error;
   ST.cart=[];ST.partyId=null;$("#cNote").value="";
-  await loadAll();toast("Order "+id+" placed");show("vOrders");snap()}
+  notify(id,"placed");await loadAll();toast("Order "+id+" placed");show("vOrders");snap()}
  catch(e){toast(errMsg(e))}
  finally{btn.disabled=false;btn.textContent="Place order"}}
 
@@ -1279,6 +1283,8 @@ async function setStatus(o,s){
      if(b.error)throw b.error}}
    const c=await sb.from("orders").update({status:s,stock_applied:true}).eq("id",o.id);if(c.error)throw c.error}
   else{const c=await sb.from("orders").update({status:s}).eq("id",o.id);if(c.error)throw c.error}
+  const EV={confirmed:"approved",dispatched:"dispatched",completed:"completed",cancelled:"cancelled"};
+  if(EV[s])notify(o.id,EV[s]);
   await loadAll();toast("Order "+o.id+" → "+s)}
  catch(e){toast(errMsg(e))}}
 

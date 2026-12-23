@@ -281,6 +281,7 @@ h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
 "use strict";
 const ST={products:[],orders:[],vault:{},config:null,cart:[],qty:{},view:"vOrder",isAdmin:false,atab:"dash",ordFilter:"all",coll:"",pq:"",pqp:"",teamSpan:"month",parties:[],partyId:null,staff:[],me:"",meId:"",meRole:"",gate:true,gateStep:"list",db:null,dl:null,loaded:{p:false,o:false,s:false,pt:false},editSku:null};
 const DEF={company:"Vola Order Desk",currency:"INR",locale:"en-IN",low:5,capPct:20,capMax:50};
+const BUILD="2026-12-23.4";
 const STATUS=["new","confirmed","dispatched","completed","cancelled"];
 const OPEN=["new","confirmed"];
 
@@ -874,7 +875,7 @@ function cartonSheet(o){
    el("div",{class:"main"},[el("div",{class:"pname",text:it.name||it.sku}),
     el("div",{class:"psku",text:it.sku+"  \u00b7  "+(it.qty||0)+" pcs"})]),
    el("div",{style:"text-align:center"},[el("div",{class:"l",style:"font-size:10.5px;color:var(--mute);font-weight:600",text:"CARTON"}),inp])])}));
- const btn=el("button",{class:"btn",type:"button",text:"Save and print labels",onclick:async()=>{
+ const btn=el("button",{class:"btn",type:"button",text:"Save and make 4\u00d76 labels",onclick:async()=>{
   const n=Math.max(1,Math.min(60,parseInt(nCar.value||"1",10)||1));
   const map={};inputs.forEach((inp,i)=>{map[String(i)]=Math.max(1,Math.min(n,parseInt(inp.value||"1",10)||1))});
   btn.disabled=true;
@@ -925,15 +926,13 @@ function openLabels(o){
       el("td",{text:(it.sku||"")+"  "+(it.name||"")}),el("td",{class:"q",text:String(it.qty||"")})])))]),
     extra>0?el("div",{style:"font-size:8pt;margin-top:3pt;font-weight:600",text:"+ "+extra+" more in this carton"}):null,
     mine.length?null:el("div",{style:"font-size:8pt;margin-top:3pt;color:#777",text:"(nothing assigned to this carton)"})])]))}
- setPageSize("@media print{@page{size:4in 6in;margin:0}}");
- const dl=el("button",{class:"pr",type:"button",text:"Download PDF \u2014 "+N+" label"+(N===1?"":"s")+" at 4\u00d76 in",
+ const dl=el("button",{class:"pr",type:"button",text:"Download "+N+" label"+(N===1?"":"s")+" \u2014 4\u00d76 in PDF",
   onclick:()=>downloadLabels(o,dl)});
  const wrap=el("div",{class:"slip lb"},[
   el("div",{class:"slipbar"},[dl,
-   el("button",{type:"button",text:"Print",onclick:()=>window.print()}),
-   el("button",{type:"button",text:"Close",onclick:()=>{clearPageSize();wrap.remove()}})]),
+   el("button",{type:"button",text:"Close",onclick:()=>wrap.remove()})]),
   el("div",{style:"font-size:12px;color:#555;margin:-4px 0 12px",
-   text:"Download gives a true 4\u00d76 inch file every time. Print depends on the paper size in your printer dialog."}),
+   text:"The file is always 4\u00d76 inches. Open it and send it to the label printer \u2014 do not use the browser\u2019s own print, which forces A4."}),
   el("div",{},blocks)]);
  document.body.append(wrap)}
 
@@ -1167,6 +1166,7 @@ function adminSettings(host){const c=cfg();const f={};
     await loadAll();toast("Billing details saved")}catch(e){toast(errMsg(e))}}})]);
  host.append(el("div",{class:"sect",text:"Billing details on carton labels"}),bill);
  host.append(el("button",{class:"btn ghost",type:"button",text:"Sign out of this phone",style:"margin-top:14px",onclick:()=>{confirmSignOut()}}));
+ host.append(el("div",{class:"note",style:"font-variant-numeric:tabular-nums",text:"App version "+BUILD+". If a change I made is not showing, reload the page once."}));
  host.append(el("div",{class:"note",text:"Real stock figures live in a table only the office login can read. The sales team's logins cannot reach them, even through the browser."}))}
 </script>
 

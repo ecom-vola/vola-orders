@@ -757,6 +757,97 @@ function openSlip(o){
   body]);
  document.body.append(wrap)}
 
+function loadJsPDF(){
+ if(window.jspdf&&window.jspdf.jsPDF)return Promise.resolve(window.jspdf.jsPDF);
+ if(window.__jspdfP)return window.__jspdfP;
+ window.__jspdfP=new Promise(function(res,rej){
+  const s=document.createElement("script");
+  s.src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js";
+  s.onload=function(){(window.jspdf&&window.jspdf.jsPDF)?res(window.jspdf.jsPDF):rej(new Error("PDF library did not load"))};
+  s.onerror=function(){window.__jspdfP=null;rej(new Error("Could not load the PDF tool \u2014 check the internet connection"))};
+  document.head.appendChild(s)});
+ return window.__jspdfP}
+
+/* Draws one 4x6 inch (288 x 432 pt) carton label. */
+function drawLabel(doc,o,n,N,c,items){
+ const W=288,H=432,M=12,R=W-M;
+ let y=M+9;
+ const put=function(txt,x,size,style,align){doc.setFont("helvetica",style||"normal");doc.setFontSize(size);
+  doc.text(String(txt==null?"":txt),x,y,align?{align:align}:undefined)};
+ const wrapped=function(txt,size,style,lead,maxW){doc.setFont("helvetica",style||"normal");doc.setFontSize(size);
+  const ls=doc.splitTextToSize(String(txt==null?"":txt),maxW||(R-M));
+  for(let i=0;i<ls.length;i++){doc.text(ls[i],M,y);y+=lead||(size+1.6)}
+  return ls.length};
+ const hdr=function(t){doc.setFont("helvetica","bold");doc.setFontSize(6.5);doc.setTextColor(90);
+  doc.text(t,M,y);doc.setTextColor(0);y+=3;
+  doc.setLineWidth(.4);doc.setDrawColor(150);doc.line(M,y,R,y);doc.setDrawColor(0);y+=9};
+
+ doc.setLineWidth(.8);doc.rect(4,4,W-8,H-8);
+
+ hdr("FROM");y+=3;
+ put(c.name,M,12,"bold");y+=14;
+ wrapped(c.addr,7.5,"normal",9.5);
+ y+=2;put(["GSTIN: "+c.gstin,c.phone?"Ph: "+c.phone:""].filter(Boolean).join("    "),M,7.5,"bold");y+=14;
+
+ hdr("SHIP TO");y+=8;
+ wrapped(o.customer||"",17,"bold",19);
+ y+=2;
+ if(o.party_address)wrapped(o.party_address,9.5,"normal",11.5);
+ const con=[o.party_contact,o.phone].filter(Boolean).join("    ");
+ if(con)wrapped(con,9.5,"normal",11.5);
+ if(o.party_gstin){y+=1;put("GSTIN: "+o.party_gstin,M,7.5,"bold");y+=12}
+ y+=4;
+
+ const packs=items.reduce(function(t,x){return t+(Number(x.qty)||0)},0);
+ const lab=function(x,t){doc.setFont("helvetica","normal");doc.setFontSize(8);doc.setTextColor(90);
+  doc.text(t,x,y);doc.setTextColor(0)};
+ const val=function(x,t){doc.setFont("helvetica","bold");doc.setFontSize(8);
+  doc.text(String(t==null||t===""?"\u2014":t),x,y)};
+ lab(M,"Order no.");val(M+44,o.id);
+ lab(M+150,"Packs");val(M+184,String(packs));
+ y+=12;
+ lab(M,"Transport");
+ doc.setFont("helvetica","bold");doc.setFontSize(8);
+ const tl=doc.splitTextToSize(String(o.transport||"\u2014"),R-M-48);
+ doc.text(tl[0],M+48,y);if(tl[1]){y+=9.5;doc.text(tl[1],M+48,y)}
+ y+=12;
+ lab(M,"Net wt (kg)");doc.setLineWidth(.6);doc.line(M+58,y+1.5,M+150,y+1.5);
+ y+=15;
+
+ doc.setLineWidth(.9);doc.line(M,y,R,y);y+=17;
+ doc.setFont("helvetica","bold");doc.setFontSize(21);
+ doc.text("CARTON "+n+" OF "+N,W/2,y,{align:"center"});y+=7;
+ doc.setLineWidth(.9);doc.line(M,y,R,y);y+=13;
+
+ hdr("CONTENTS");
+ const shown=items.slice(0,8),extra=items.length-shown.length;
+ if(!items.length){doc.setFont("helvetica","normal");doc.setFontSize(8);doc.setTextColor(120);
+  doc.text("(nothing assigned to this carton)",M,y);doc.setTextColor(0);y+=11}
+ for(const it of shown){
+  doc.setFont("helvetica","normal");doc.setFontSize(8);
+  const ls=doc.splitTextToSize((it.sku||"")+"  "+(it.name||""),R-M-30);
+  doc.text(ls[0],M,y);
+  doc.setFont("helvetica","bold");doc.text(String(it.qty||""),R,y,{align:"right"});
+  y+=10;
+  if(ls[1]){doc.setFont("helvetica","normal");doc.text(ls[1],M,y);y+=10}
+  doc.setLineWidth(.3);doc.setDrawColor(190);doc.line(M,y-5,R,y-5);doc.setDrawColor(0)}
+ if(extra>0){doc.setFont("helvetica","bold");doc.setFontSize(8);doc.text("+ "+extra+" more in this carton",M,y)}}
+
+async function downloadLabels(o,btn){
+ const label=btn?btn.textContent:"";
+ if(btn){btn.disabled=true;btn.textContent="Building PDF\u2026"}
+ try{
+  const JsPDF=await loadJsPDF();
+  const c=co(),all=o.items||[],N=Math.max(1,parseInt(o.cartons||1,10)||1);
+  const doc=new JsPDF({unit:"pt",format:[288,432],compress:true});
+  for(let n=1;n<=N;n++){
+   if(n>1)doc.addPage([288,432]);
+   drawLabel(doc,o,n,N,c,all.filter(function(it,i){return cartonOf(o,i)===n}))}
+  doc.save((o.id||"carton")+"-labels-4x6.pdf");
+  toast(N+" label"+(N===1?"":"s")+" saved at 4\u00d76 in")}
+ catch(e){toast(e.message||String(e))}
+ finally{if(btn){btn.disabled=false;btn.textContent=label}}}
+
 function setPageSize(css){let s=document.getElementById("pgsize");
  if(!s){s=document.createElement("style");s.id="pgsize";document.head.appendChild(s)}
  s.textContent=css}
@@ -835,10 +926,14 @@ function openLabels(o){
     extra>0?el("div",{style:"font-size:8pt;margin-top:3pt;font-weight:600",text:"+ "+extra+" more in this carton"}):null,
     mine.length?null:el("div",{style:"font-size:8pt;margin-top:3pt;color:#777",text:"(nothing assigned to this carton)"})])]))}
  setPageSize("@media print{@page{size:4in 6in;margin:0}}");
+ const dl=el("button",{class:"pr",type:"button",text:"Download PDF \u2014 "+N+" label"+(N===1?"":"s")+" at 4\u00d76 in",
+  onclick:()=>downloadLabels(o,dl)});
  const wrap=el("div",{class:"slip lb"},[
-  el("div",{class:"slipbar"},[
-   el("button",{class:"pr",type:"button",text:"Print "+N+" label"+(N===1?"":"s")+"  (4\u00d76 in)",onclick:()=>window.print()}),
+  el("div",{class:"slipbar"},[dl,
+   el("button",{type:"button",text:"Print",onclick:()=>window.print()}),
    el("button",{type:"button",text:"Close",onclick:()=>{clearPageSize();wrap.remove()}})]),
+  el("div",{style:"font-size:12px;color:#555;margin:-4px 0 12px",
+   text:"Download gives a true 4\u00d76 inch file every time. Print depends on the paper size in your printer dialog."}),
   el("div",{},blocks)]);
  document.body.append(wrap)}
 

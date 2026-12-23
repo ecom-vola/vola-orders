@@ -163,8 +163,9 @@ h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
 .lock p{color:var(--ink2);font-size:14px;max-width:340px;margin:0 auto 18px}
 .pin{display:flex;gap:8px;justify-content:center;margin-bottom:12px}
 .pin input{width:140px;text-align:center;letter-spacing:.4em;font-size:20px;font-weight:600;padding:12px;border:1.5px solid var(--line);border-radius:11px;background:var(--surface);outline:0}
-.atabs{display:flex;gap:6px;padding:4px;background:var(--sunk);border:1px solid var(--line);border-radius:11px;margin:12px 0}
-.atabs button{flex:1;padding:8px;border-radius:8px;font-size:13px;font-weight:600;color:var(--ink2)}
+.atabs{display:flex;gap:6px;padding:4px;background:var(--sunk);border:1px solid var(--line);border-radius:11px;margin:12px 0;overflow-x:auto;scrollbar-width:none}
+.atabs::-webkit-scrollbar{display:none}
+.atabs button{flex:0 0 auto;padding:8px 13px;border-radius:8px;font-size:13px;font-weight:600;color:var(--ink2);white-space:nowrap}
 .atabs button[aria-pressed=true]{background:var(--surface);color:var(--ink);box-shadow:var(--sh)}
 .prow{display:flex;gap:10px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
 .prow:last-child{border-bottom:0}
@@ -279,9 +280,9 @@ h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
 
 <script>
 "use strict";
-const ST={products:[],orders:[],vault:{},config:null,cart:[],qty:{},view:"vOrder",isAdmin:false,atab:"dash",ordFilter:"all",coll:"",pq:"",pqp:"",teamSpan:"month",parties:[],partyId:null,staff:[],me:"",meId:"",meRole:"",gate:true,gateStep:"list",db:null,dl:null,loaded:{p:false,o:false,s:false,pt:false},editSku:null};
+const ST={products:[],orders:[],vault:{},config:null,cart:[],qty:{},view:"vOrder",isAdmin:false,atab:"dash",ordFilter:"all",coll:"",pq:"",pqp:"",pqd:"",rateParty:null,partyRates:{},orderRates:{},teamSpan:"month",parties:[],partyId:null,staff:[],me:"",meId:"",meRole:"",gate:true,gateStep:"list",db:null,dl:null,loaded:{p:false,o:false,s:false,pt:false},editSku:null};
 const DEF={company:"Vola Order Desk",currency:"INR",locale:"en-IN",low:5,capPct:20,capMax:50};
-const BUILD="2026-12-23.6";
+const BUILD="2026-12-23.7";
 const STATUS=["new","confirmed","dispatched","completed","cancelled"];
 const OPEN=["new","confirmed"];
 
@@ -442,6 +443,9 @@ function renderTotals(){const t=$("#cartTotals");if(!t)return;t.textContent="";
 
 function isSenior(){return ["senior","admin","owner","support"].indexOf(ST.meRole)>=0}
 function canDispatch(){return ST.meRole==="admin"||ST.meRole==="support"}
+function canSetDiscount(){return ST.meRole==="admin"||ST.meRole==="senior"}
+function discOf(partyId){const v=ST.partyRates[partyId];return v==null?0:Number(v)||0}
+function netOf(price,partyId){return (Number(price)||0)*(100-discOf(partyId))/100}
 function canEdit(){return ST.meRole==="admin"}
 function canApprove(){return ST.meRole==="admin"||ST.meRole==="senior"}
 function roleLabel(r){return r==="admin"?"Office":r==="owner"?"Owner":r==="senior"?"Senior":r==="support"?"Support":"Sales"}
@@ -505,10 +509,13 @@ function statusChip(s){const m={"new":"low",confirmed:"ok",dispatched:"amberchip
 function orderRow(o){const items=el("div",{class:"items"},
   (o.items||[]).map(it=>el("div",{},[el("span",{text:it.qty+" \u00d7 "+it.sku+(it.name?" \u00b7 "+it.name:"")}),el("span",{text:money(it.qty*(Number(it.price)||0))})])));
  const foot=el("div",{class:"note",text:[o.salesperson?"By "+o.salesperson+(o.region?" ("+o.region+")":""):"",fmtDate(o.createdAt),o.city||"",o.party_contact||"",o.phone||"",o.party_gstin?"GST "+o.party_gstin:"",o.party_address||"",o.note?"Note: "+o.note:""].filter(Boolean).join("  \u00b7  ")});
+ const nr=isSenior()?ST.orderRates[o.id]:null;
+ const netline=nr&&nr.d>0?el("div",{class:"note",style:"padding:4px 0 0",
+  text:"Net "+money(nr.net)+"  \u00b7  "+nr.d+"% off MRP"}):null;
  const stamp=o.approved_at?el("div",{class:"note",style:"padding:4px 0 0",
   text:"Approved by "+(ownerName(o.approved_by)||"the office")+"  \u00b7  "+fmtDate(o.approved_at)}):null;
  const kids=[el("div",{class:"hd"},[el("span",{class:"id",text:o.id}),statusChip(o.status),el("span",{class:"amt",text:money(o.total)})]),
-  el("div",{class:"cust",text:o.customer||"(no customer name)"}),items,foot,stamp];
+  el("div",{class:"cust",text:o.customer||"(no customer name)"}),items,foot,netline,stamp];
  const bar=el("div",{class:"statrow"});let any=false;
  if(canApprove()&&o.status==="new"){
   bar.append(el("button",{class:"goahead",type:"button",text:"Go ahead",onclick:()=>approveOrder(o)}));
@@ -595,13 +602,17 @@ function renderAdmin(){const host=$("#vAdmin");if(ST.view!=="vAdmin")return;if(b
  if(!isSenior()){host.append(el("div",{class:"card lock"},[
   el("div",{class:"big",text:"\ud83d\udd12"}),el("h3",{text:"Office only"}),
   el("p",{text:"The catalogue, stock figures and order status are managed from the office login. Your own orders are on the Orders tab."})]));return}
- const LBL={dash:"Dashboard",prod:"Products",party:"Parties",orders:"Orders",team:"Team",set:"Settings"};
- const TABS=canEdit()?["dash","prod","party","orders","team","set"]:["dash","prod","party","orders","team"];
+ const LBL={dash:"Dashboard",prod:"Products",party:"Parties",disc:"Discounts",rate:"Net rate",orders:"Orders",team:"Team",set:"Settings"};
+ const TABS=canEdit()?["dash","prod","party","disc","rate","orders","team","set"]:["dash","prod","party","disc","rate","orders","team"];
  if(TABS.indexOf(ST.atab)<0)ST.atab="dash";
- if(!canEdit())host.append(el("div",{class:"note",style:"padding:2px 2px 0",text:"You can see everything here. Changes are made from the office login."}));
+ if(!canEdit())host.append(el("div",{class:"note",style:"padding:2px 2px 0",
+  text:canSetDiscount()?"You can set discounts here. The catalogue, parties and order status are managed from the office login."
+                       :"You can see everything here. Changes are made from the office login."}));
  const tabs=el("div",{class:"atabs"},TABS.map(t=>el("button",{type:"button","aria-pressed":String(ST.atab===t),text:LBL[t],onclick:()=>{ST.atab=t;renderAdmin()}})));
  host.append(tabs);
  if(ST.atab==="dash")adminDash(host);
+ else if(ST.atab==="disc")adminDiscounts(host);
+ else if(ST.atab==="rate")adminNetRate(host);
  else if(ST.atab==="prod")adminProducts(host);
  else if(ST.atab==="party")adminParties(host);
  else if(ST.atab==="orders")adminOrders(host);
@@ -1011,6 +1022,119 @@ function adminDash(host){
 
 function ownerName(id){const s=ST.staff.find(x=>x.id===id);return s?s.name:""}
 
+async function saveDiscount(partyId,pct){
+ try{const a=await sb.from("party_rates").upsert({party_id:partyId,discount_pct:pct,
+   updated_by:ST.meId,updated_at:new Date().toISOString()},{onConflict:"party_id"});
+  if(a.error)throw a.error;ST.partyRates[partyId]=pct;return true}
+ catch(e){toast(errMsg(e));return false}}
+
+function adminDiscounts(host){
+ const rw=canSetDiscount();
+ host.append(el("div",{class:"note",style:"padding:2px 2px 10px",
+  text:rw?"Set each shop's standing discount off MRP. Salespeople never see these rates, and the order value they see stays at MRP."
+         :"These are the standing discounts off MRP. Only Rakhi Ma'am and the office can change them."}));
+ const search=el("input",{type:"search",value:ST.pqd||"",placeholder:"Filter by party, city or owner",autocomplete:"off","aria-label":"Filter parties",
+  style:"width:100%;padding:11px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);outline:0;font-size:15px",
+  oninput:e=>{ST.pqd=e.target.value;draw()}});
+ host.append(search);
+ const bulkWrap=el("div",{class:"card pad",style:"margin-top:10px"});
+ const bulkPct=el("input",{type:"number",min:"0",max:"100",step:"0.5",placeholder:"%",
+  style:"width:84px;padding:10px;text-align:center;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);outline:0;font-variant-numeric:tabular-nums"});
+ const bulkBtn=el("button",{class:"btn",type:"button",style:"margin-top:0;flex:1",text:"Apply to all shown",onclick:async()=>{
+  const pct=parseFloat(bulkPct.value);
+  if(isNaN(pct)||pct<0||pct>100){toast("Enter a discount between 0 and 100");return}
+  const rows=filtered();
+  if(!rows.length){toast("Nothing is shown to apply it to");return}
+  confirmSheet("Set "+pct+"% on "+rows.length+" part"+(rows.length===1?"y":"ies")+"?",
+   "This replaces whatever discount those parties have now.",async()=>{
+    bulkBtn.disabled=true;let done=0;
+    try{for(let i=0;i<rows.length;i+=200){
+      const chunk=rows.slice(i,i+200).map(p=>({party_id:p.id,discount_pct:pct,updated_by:ST.meId,updated_at:new Date().toISOString()}));
+      const a=await sb.from("party_rates").upsert(chunk,{onConflict:"party_id"});
+      if(a.error)throw a.error;
+      for(const c of chunk)ST.partyRates[c.party_id]=pct;
+      done+=chunk.length}}
+    catch(e){toast(errMsg(e))}
+    bulkBtn.disabled=false;toast(done+" updated");draw()})}});
+ if(rw)bulkWrap.append(el("div",{style:"display:flex;gap:9px;align-items:center"},[bulkPct,bulkBtn]));
+ if(rw)host.append(bulkWrap);
+ const sect=el("div",{class:"sect"});host.append(sect);
+ const card=el("div",{class:"card"});host.append(card);
+ const foot=el("div",{class:"note"});host.append(foot);
+
+ function filtered(){
+  const q=(ST.pqd||"").trim().toLowerCase();
+  let rows=ST.parties.slice().sort((a,b)=>(a.name||"").localeCompare(b.name||""));
+  if(q)rows=rows.filter(p=>((p.name||"")+" "+(p.city||"")+" "+(p.state||"")+" "+(ownerName(p.owner_id)||p.owner_name||"")).toLowerCase().includes(q));
+  return rows}
+
+ function draw(){card.textContent="";
+  const rows=filtered();
+  const set=rows.filter(p=>discOf(p.id)>0).length;
+  sect.textContent="Discounts \u2014 "+rows.length+" of "+ST.parties.length+", "+set+" with a rate";
+  if(!rows.length){card.append(el("div",{class:"empty",text:"Nothing matches that filter."}));foot.textContent="";return}
+  const LIM=60;
+  for(const p of rows.slice(0,LIM)){
+   const cur=discOf(p.id);
+   const inp=el("input",{type:"number",min:"0",max:"100",step:"0.5",value:String(cur),"aria-label":"Discount for "+p.name,
+    disabled:rw?null:"",
+    style:"width:78px;padding:9px;text-align:center;border:1.5px solid var(--line);border-radius:9px;background:var(--surface);outline:0;font-variant-numeric:tabular-nums;font-weight:600",
+    onchange:async e=>{
+     let v=parseFloat(e.target.value);
+     if(isNaN(v)||v<0){v=0}if(v>100){v=100}
+     e.target.value=String(v);
+     if(await saveDiscount(p.id,v)){toast(p.name+" \u2014 "+v+"%");draw()}}});
+   card.append(el("div",{class:"prow"},[
+    el("div",{class:"main"},[el("div",{class:"pname",text:p.name}),
+     el("div",{class:"psku",text:(partyLine(p)||"\u2014")+"  \u00b7  "+(ownerName(p.owner_id)||p.owner_name||"Unassigned")})]),
+    el("div",{style:"display:flex;align-items:center;gap:6px"},[inp,el("span",{class:"l",style:"color:var(--mute);font-weight:600",text:"%"})])]))}
+  foot.textContent=rows.length>LIM?("Showing the first "+LIM+" of "+rows.length+". Use the filter to narrow it down."):""}
+ draw()}
+
+function confirmSheet(title,body,onYes){
+ const panel=el("div",{class:"panel"},[el("h3",{text:title}),
+  el("div",{class:"note",style:"padding:0 2px 12px",text:body}),
+  el("button",{class:"btn",type:"button",text:"Yes, apply",onclick:()=>{sheet.remove();onYes()}}),
+  el("button",{class:"btn ghost",type:"button",text:"Cancel",style:"margin-top:8px",onclick:()=>sheet.remove()})]);
+ const sheet=el("div",{class:"sheet",onclick:e=>{if(e.target===sheet)sheet.remove()}},[panel]);
+ document.body.append(sheet)}
+
+function adminNetRate(host){
+ const sel=el("select",{style:"width:100%;background:var(--surface);border:1.5px solid var(--line);border-radius:10px;padding:11px 12px;outline:0;font-size:15px",
+  onchange:e=>{ST.rateParty=e.target.value?Number(e.target.value):null;draw()}});
+ sel.append(el("option",{value:"",text:"Choose a party\u2026"}));
+ for(const p of ST.parties.slice().sort((a,b)=>(a.name||"").localeCompare(b.name||"")))
+  sel.append(el("option",{value:String(p.id),text:p.name+(p.city?" \u2014 "+p.city:"")}));
+ if(ST.rateParty)sel.value=String(ST.rateParty);
+ host.append(el("div",{class:"field",style:"margin-top:4px"},[el("label",{text:"Party"}),sel]));
+ const head=el("div",{class:"card pad",style:"margin-bottom:10px"});host.append(head);
+ const card=el("div",{class:"card"});host.append(card);
+ const foot=el("div",{class:"note"});host.append(foot);
+
+ function draw(){head.textContent="";card.textContent="";foot.textContent="";
+  const p=ST.parties.find(x=>x.id===ST.rateParty);
+  if(!p){head.append(el("div",{class:"empty",text:"Pick a party to see its net rates."}));return}
+  const d=discOf(p.id);
+  head.append(el("div",{style:"display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"},[
+   el("div",{class:"pname",text:p.name}),
+   el("span",{class:"chip "+(d>0?"ok":"grey"),text:d>0?d+"% off MRP":"No discount set"})]));
+  if(partyLine(p))head.append(el("div",{class:"psku",style:"margin-top:4px",text:partyLine(p)}));
+  const list=ST.products.filter(x=>x.active!==false&&Number(x.price)>0)
+   .sort((a,b)=>(a.name||"").localeCompare(b.name||""));
+  if(!list.length){card.append(el("div",{class:"empty",text:"No priced products in the catalogue."}));return}
+  const LIM=80;
+  for(const x of list.slice(0,LIM))card.append(el("div",{class:"prow"},[
+   el("div",{class:"main"},[el("div",{class:"pname",text:x.name||x.sku}),el("div",{class:"psku",text:x.sku})]),
+   el("div",{style:"text-align:right"},[
+    el("div",{class:"psku",style:"text-decoration:"+(d>0?"line-through":"none"),text:money(x.price)}),
+    el("div",{class:"price",style:"font-size:15px",text:money(netOf(x.price,p.id))})])]));
+  foot.textContent=list.length>LIM?("Showing the first "+LIM+" of "+list.length+"."):(list.length+" priced products");
+  host.append(el("button",{class:"btn ghost",type:"button",text:"Export this rate list (CSV)",style:"margin-top:12px",onclick:()=>{
+   const rows=[["Party",p.name],["Discount off MRP",d+"%"],[],["SKU","Product","MRP","Net rate"]];
+   for(const x of list)rows.push([x.sku,x.name,Number(x.price)||0,Math.round(netOf(x.price,p.id)*100)/100]);
+   saveFile("net-rates-"+(p.name||"party").replace(/[^A-Za-z0-9]+/g,"-").toLowerCase()+".csv",csv(rows))}}))}
+ draw()}
+
 function adminParties(host){
  if(canEdit())host.append(el("button",{class:"btn",type:"button",text:"+ Add party",onclick:()=>partyEdit(null)}));
  const search=el("input",{type:"search",value:ST.pqp||"",placeholder:"Filter by party, city, contact or GST",autocomplete:"off","aria-label":"Filter parties",
@@ -1214,6 +1338,10 @@ async function loadAll(){
   ST.parties=pt.data||[];ST.loaded.pt=true;
   if(ST.partyId&&!ST.parties.some(x=>x.id===ST.partyId))ST.partyId=null;
   if(isSenior()){
+   const pr=await sb.from("party_rates").select("party_id,discount_pct");
+   ST.partyRates={};for(const r of (pr.data||[]))ST.partyRates[r.party_id]=Number(r.discount_pct)||0;
+   const orr=await sb.from("order_rates").select("order_id,discount_pct,net_total");
+   ST.orderRates={};for(const r of (orr.data||[]))ST.orderRates[r.order_id]={d:Number(r.discount_pct)||0,net:Number(r.net_total)||0};
    const v=await sb.from("stock_private").select("*");
    const m={};(v.data||[]).forEach(r=>m[r.sku]=r.real_qty);ST.vault=m}
   banner("");render()}
@@ -1374,7 +1502,7 @@ async function afterSignIn(user){
 async function signOut(){
  try{await sb.auth.signOut()}catch(e){}
  ST.meId="";ST.me="";ST.meRole="";ST.isAdmin=false;ST.cart=[];
- ST.products=[];ST.orders=[];ST.staff=[];ST.vault={};ST.parties=[];ST.partyId=null;
+ ST.products=[];ST.orders=[];ST.staff=[];ST.vault={};ST.parties=[];ST.partyId=null;ST.partyRates={};ST.orderRates={};
  ST.loaded={p:false,o:false,s:false,pt:false};
  openGate();render();snap()}
 

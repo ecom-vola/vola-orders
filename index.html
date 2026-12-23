@@ -209,6 +209,20 @@ h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
 .sl td.n{text-align:right;font-variant-numeric:tabular-nums}
 .sl .sign{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:16px}
 .sl .sign div{border-top:1px solid #999;padding-top:5px;font-size:10px;color:#333}
+.lbl{border:2px solid #111;border-radius:4px;padding:12px 14px;margin-bottom:12px;page-break-inside:avoid;break-inside:avoid;color:#111}
+.lbl .hd{font-size:9.5px;font-weight:700;letter-spacing:.14em;color:#555;margin-bottom:2px}
+.lbl .co{font-size:13px;font-weight:700;line-height:1.3}
+.lbl .ad{font-size:10.5px;line-height:1.4}
+.lbl .to{font-size:17px;font-weight:700;line-height:1.25}
+.lbl .toad{font-size:12px;line-height:1.4;margin-top:2px}
+.lbl hr{border:0;border-top:1px solid #bbb;margin:9px 0}
+.lbl .gr{display:grid;grid-template-columns:1fr 1fr;gap:4px 14px;font-size:11px}
+.lbl .gr span i{font-style:normal;color:#555;display:inline-block;min-width:74px}
+.lbl .big{font-size:20px;font-weight:800;letter-spacing:.02em}
+.lbl table{width:100%;border-collapse:collapse;font-size:10.5px;margin-top:5px}
+.lbl td{border-bottom:1px dotted #bbb;padding:2px 0}
+.lbl td.q{text-align:right;font-variant-numeric:tabular-nums;font-weight:700;width:44px}
+.lbl .wr{border-bottom:1px solid #111;display:inline-block;min-width:74px}
 @media print{body>*{display:none!important}body>.slip{display:block!important;position:static;padding:0}.slipbar{display:none!important}@page{size:A4;margin:10mm}}
 .note{font-size:12px;color:var(--mute);line-height:1.5;padding:10px 2px}
 </style>
@@ -494,7 +508,8 @@ function orderRow(o){const items=el("div",{class:"items"},
   bar.append(el("button",{class:o.invoice_path?"goahead":"",type:"button",text:"Mark complete",
    onclick:()=>{if(!o.invoice_path){toast("Attach the invoice first");invoiceSheet(o);return}completeOrder(o)}}));any=true}
  if(isSenior()&&["confirmed","dispatched","completed"].indexOf(o.status)>=0){
-  bar.append(el("button",{type:"button",text:"Order slip",onclick:()=>openSlip(o)}));any=true}
+  bar.append(el("button",{type:"button",text:"Order slip",onclick:()=>openSlip(o)}));
+  bar.append(el("button",{type:"button",text:"Carton labels",onclick:()=>canDispatch()?cartonSheet(o):openLabels(o)}));any=true}
  if(o.invoice_path&&isSenior()){
   bar.append(el("button",{type:"button",text:"View invoice",onclick:()=>openInvoice(o)}));any=true}
  if(canEdit()){
@@ -714,7 +729,8 @@ function openSlip(o){
    bx("Party",[["Order no.",o.id],["Order date",slipDate(o.createdAt)],["Party",o.customer],
     ["GSTIN",o.party_gstin],["City",o.city],["Address",o.party_address],["Contact",[o.party_contact,o.phone].filter(Boolean).join("  ")]]),
    bx("Order",[["Stage",SLABEL[o.status]||o.status],["Lines",items.length],["Packs ordered",packs],
-    ["Order value",money(o.total)],["Salesperson",o.salesperson],["Territory",o.region]]),
+    ["Cartons",o.cartons||""],["Order value",money(o.total)],["Salesperson",o.salesperson],
+    ["Territory",o.region],["Transport",o.transport]]),
    bx("Dispatch",[["Invoice no.",o.invoice_no],["Invoice date",o.invoice_date?slipDate(o.invoice_date):""],
     ["Approved by",ownerName(o.approved_by)],["Dispatched",o.dispatched_at?slipDate(o.dispatched_at):""],
     ["Completed",o.completed_at?slipDate(o.completed_at):""]])]),
@@ -727,6 +743,84 @@ function openSlip(o){
    el("button",{class:"pr",type:"button",text:"Print / Save as PDF",onclick:()=>window.print()}),
    el("button",{type:"button",text:"Close",onclick:()=>wrap.remove()})]),
   body]);
+ document.body.append(wrap)}
+
+function co(){const c=ST.config||{};return {
+ name:c.legal_name||c.company||"",gstin:c.gstin||"",phone:c.phone||"",email:c.email||"",
+ addr:(c.label_address==="Registered address"?c.reg_address:c.dispatch_address)||c.reg_address||c.dispatch_address||""}}
+
+function cartonOf(o,i){const m=o.carton_map||{};const v=m[String(i)];const n=parseInt(v,10);return n>0?n:1}
+
+function cartonSheet(o){
+ const items=o.items||[];
+ const inputs=[];
+ const nCar=el("input",{type:"number",min:"1",max:"60",value:String(o.cartons||1),
+  style:"width:100%;padding:11px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);outline:0;font-size:15px"});
+ const trans=el("input",{autocomplete:"off",value:o.transport||"",placeholder:"e.g. VRL / Gati, LR no.",
+  style:"width:100%;padding:11px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);outline:0;font-size:15px"});
+ const rows=el("div",{class:"card"},items.map((it,i)=>{
+  const inp=el("input",{type:"number",min:"1",value:String(cartonOf(o,i)),"aria-label":"Carton for "+it.sku,
+   style:"width:62px;text-align:center;padding:8px;border:1.5px solid var(--line);border-radius:9px;background:var(--surface);outline:0;font-variant-numeric:tabular-nums"});
+  inputs.push(inp);
+  return el("div",{class:"prow"},[
+   el("div",{class:"main"},[el("div",{class:"pname",text:it.name||it.sku}),
+    el("div",{class:"psku",text:it.sku+"  \u00b7  "+(it.qty||0)+" pcs"})]),
+   el("div",{style:"text-align:center"},[el("div",{class:"l",style:"font-size:10.5px;color:var(--mute);font-weight:600",text:"CARTON"}),inp])])}));
+ const btn=el("button",{class:"btn",type:"button",text:"Save and print labels",onclick:async()=>{
+  const n=Math.max(1,Math.min(60,parseInt(nCar.value||"1",10)||1));
+  const map={};inputs.forEach((inp,i)=>{map[String(i)]=Math.max(1,Math.min(n,parseInt(inp.value||"1",10)||1))});
+  btn.disabled=true;
+  try{const a=await sb.from("orders").update({cartons:n,carton_map:map,transport:(trans.value||"").trim()||null}).eq("id",o.id);
+   if(a.error)throw a.error;await loadAll();
+   const fresh=ST.orders.find(x=>x.id===o.id)||Object.assign({},o,{cartons:n,carton_map:map,transport:trans.value});
+   sheet.remove();openLabels(fresh)}
+  catch(e){toast(errMsg(e));btn.disabled=false}}});
+ const panel=el("div",{class:"panel"},[el("h3",{text:"Carton labels for "+o.id}),
+  el("div",{class:"two"},[
+   el("div",{class:"field"},[el("label",{text:"How many cartons"}),nCar]),
+   el("div",{class:"field"},[el("label",{text:"Transport / LR"}),trans])]),
+  el("div",{class:"note",style:"padding:0 2px 8px",text:"Put each line in its carton. Everything is in carton 1 unless you change it."}),
+  rows,btn,
+  el("button",{class:"btn ghost",type:"button",text:"Cancel",style:"margin-top:8px",onclick:()=>sheet.remove()})]);
+ const sheet=el("div",{class:"sheet",onclick:e=>{if(e.target===sheet)sheet.remove()}},[panel]);
+ document.body.append(sheet);nCar.focus()}
+
+function openLabels(o){
+ const c=co();const items=o.items||[];
+ const N=Math.max(1,parseInt(o.cartons||1,10)||1);
+ const blocks=[];
+ for(let n=1;n<=N;n++){
+  const mine=items.filter((it,i)=>cartonOf(o,i)===n);
+  const packs=mine.reduce((t,x)=>t+(Number(x.qty)||0),0);
+  const shown=mine.slice(0,4),extra=mine.length-shown.length;
+  blocks.push(el("div",{class:"lbl"},[
+   el("div",{class:"hd",text:"FROM"}),
+   el("div",{class:"co",text:c.name}),
+   el("div",{class:"ad",text:c.addr}),
+   el("div",{class:"ad",text:["GSTIN: "+c.gstin,c.phone?"Ph: "+c.phone:""].filter(Boolean).join("     ")}),
+   el("hr"),
+   el("div",{class:"hd",text:"SHIP TO"}),
+   el("div",{class:"to",text:o.customer||""}),
+   el("div",{class:"toad",text:o.party_address||""}),
+   el("div",{class:"toad",text:[o.party_contact,o.phone,o.party_gstin?"GSTIN: "+o.party_gstin:""].filter(Boolean).join("    ")}),
+   el("hr"),
+   el("div",{class:"gr"},[
+    el("span",{},[el("i",{text:"Order no."}),el("b",{text:o.id})]),
+    el("span",{},[el("i",{text:"Packs"}),el("b",{text:String(packs)})]),
+    el("span",{},[el("i",{text:"Transport"}),el("b",{text:o.transport||"\u2014"})]),
+    el("span",{},[el("i",{text:"Net wt (kg)"}),el("span",{class:"wr"})])]),
+   el("div",{style:"margin-top:7px"},[el("span",{class:"big",text:"CARTON "+n+" of "+N})]),
+   el("hr"),
+   el("div",{class:"hd",text:"CONTENTS"}),
+   el("table",{},[el("tbody",{},shown.map(it=>el("tr",{},[
+     el("td",{text:(it.sku||"")+"  "+(it.name||"")}),el("td",{class:"q",text:String(it.qty||"")})])))]),
+   extra>0?el("div",{style:"font-size:10.5px;margin-top:4px",text:"+ "+extra+" more in this carton"}):null,
+   mine.length?null:el("div",{style:"font-size:10.5px;margin-top:4px;color:#777",text:"(nothing assigned to this carton)"})]))}
+ const wrap=el("div",{class:"slip"},[
+  el("div",{class:"slipbar"},[
+   el("button",{class:"pr",type:"button",text:"Print "+N+" label"+(N===1?"":"s"),onclick:()=>window.print()}),
+   el("button",{type:"button",text:"Close",onclick:()=>wrap.remove()})]),
+  el("div",{},blocks)]);
  document.body.append(wrap)}
 
 function ym(v){const d=new Date(v);return isNaN(d)?"":d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")}
@@ -938,6 +1032,26 @@ function adminSettings(host){const c=cfg();const f={};
    const patch={company:(f.company.value||"").trim()||DEF.company,currency:(f.currency.value||"INR").trim().toUpperCase().slice(0,3),low:Math.max(1,parseInt(f.low.value||"5",10)||5),capPct:Math.min(100,Math.max(1,parseInt(f.capPct.value||"20",10)||20)),capMax:Math.max(1,parseInt(f.capMax.value||"50",10)||50)};
    if(await saveConfig(patch))toast("Settings saved")}})]);
  host.append(el("div",{class:"sect",text:"Settings"}),card);
+ const g={};
+ const mg=(id,label,val,attrs)=>{const i=el("input",Object.assign({id:"g_"+id,autocomplete:"off",value:val||""},attrs||{}));g[id]=i;
+  return el("div",{class:"field"},[el("label",{for:"g_"+id,text:label}),i])};
+ const cc=ST.config||{};
+ const which=el("select",{style:"width:100%;background:var(--surface);border:1.5px solid var(--line);border-radius:10px;padding:11px 12px;outline:0;font-size:15px"});
+ for(const w of ["Dispatch address","Registered address"])which.append(el("option",{value:w,text:w}));
+ which.value=cc.label_address||"Dispatch address";
+ const bill=el("div",{class:"card pad"},[
+  mg("legal_name","Legal name",cc.legal_name),
+  el("div",{class:"two"},[mg("gstin","Your GSTIN",cc.gstin),mg("phone","Phone",cc.phone)]),
+  mg("dispatch_address","Dispatch / warehouse address",cc.dispatch_address),
+  mg("reg_address","Registered address",cc.reg_address),
+  el("div",{class:"field"},[el("label",{text:"Carton labels show"}),which]),
+  el("button",{class:"btn",type:"button",text:"Save billing details",onclick:async()=>{
+   const patch={legal_name:(g.legal_name.value||"").trim(),gstin:(g.gstin.value||"").trim().toUpperCase(),
+    phone:(g.phone.value||"").trim(),dispatch_address:(g.dispatch_address.value||"").trim(),
+    reg_address:(g.reg_address.value||"").trim(),label_address:which.value};
+   try{const a=await sb.from("settings").update(patch).eq("id",1);if(a.error)throw a.error;
+    await loadAll();toast("Billing details saved")}catch(e){toast(errMsg(e))}}})]);
+ host.append(el("div",{class:"sect",text:"Billing details on carton labels"}),bill);
  host.append(el("button",{class:"btn ghost",type:"button",text:"Sign out of this phone",style:"margin-top:14px",onclick:()=>{confirmSignOut()}}));
  host.append(el("div",{class:"note",text:"Real stock figures live in a table only the office login can read. The sales team's logins cannot reach them, even through the browser."}))}
 </script>

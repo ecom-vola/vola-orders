@@ -282,7 +282,7 @@ h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
 "use strict";
 const ST={products:[],orders:[],vault:{},config:null,cart:[],qty:{},view:"vOrder",isAdmin:false,atab:"dash",ordFilter:"all",coll:"",pq:"",pqp:"",pqd:"",rateParty:null,partyRates:{},orderRates:{},teamSpan:"month",parties:[],partyId:null,staff:[],me:"",meId:"",meRole:"",gate:true,gateStep:"list",db:null,dl:null,loaded:{p:false,o:false,s:false,pt:false},editSku:null};
 const DEF={company:"Vola Order Desk",currency:"INR",locale:"en-IN",low:5,capPct:20,capMax:50};
-const BUILD="2026-12-23.8";
+const BUILD="2026-12-24.1";
 const STATUS=["new","confirmed","dispatched","completed","cancelled"];
 const OPEN=["new","confirmed"];
 
@@ -403,7 +403,12 @@ function renderParty(){const box=$("#partyCard");if(!box||busy(box))return;box.t
   const det=el("div",{class:"pdet"},[
    p.address?el("span",{},[el("i",{text:"Address"}),document.createTextNode(p.address)]):null,
    el("span",{},[el("i",{text:"GST"}),p.gstin?el("b",{text:p.gstin}):el("span",{class:"chip low",text:"Not on file"})]),
-   isSenior()?el("span",{},[el("i",{text:"Discount"}),discOf(p.id)>0?el("b",{text:discOf(p.id)+"% off MRP"}):el("span",{class:"chip grey",text:"None set"})]):null,
+   isSenior()?el("span",{},[el("i",{text:"Discount"}),
+    canSetDiscount()
+     ?el("button",{class:"lnk",style:"padding:0 4px;text-align:left",type:"button",
+        text:discOf(p.id)>0?discOf(p.id)+"% off MRP \u00b7 change":"Set discount",
+        onclick:()=>discountSheet(p,()=>{renderParty();renderCart();renderResults();renderBar();snap()})})
+     :(discOf(p.id)>0?el("b",{text:discOf(p.id)+"% off MRP"}):el("span",{class:"chip grey",text:"None set"}))]):null,
    p.contact_name?el("span",{},[el("i",{text:"Contact"}),el("b",{text:p.contact_name})]):null,
    p.contact_phone?el("span",{},[el("i",{text:"Phone"}),el("b",{text:p.contact_phone})]):null,
    partyLine(p)?el("span",{},[el("i",{text:"City"}),document.createTextNode(partyLine(p))]):null]);
@@ -1103,6 +1108,31 @@ function adminDiscounts(host){
   foot.textContent=rows.length>LIM?("Showing the first "+LIM+" of "+rows.length+". Use the filter to narrow it down."):""}
  draw()}
 
+function discountSheet(p,after){
+ const cur=discOf(p.id);
+ const inp=el("input",{type:"number",inputmode:"decimal",step:"0.5",min:"0",max:"100",value:cur?String(cur):"",placeholder:"0",
+  style:"width:100%;background:var(--surface);border:1.5px solid var(--line);border-radius:10px;padding:11px 12px;outline:0;font-size:17px;font-weight:600"});
+ const live=el("div",{class:"note",style:"padding:8px 2px 0"});
+ const sample=ST.products.filter(x=>x.active!==false&&Number(x.price)>0)
+  .sort((a,b)=>(a.name||"").localeCompare(b.name||""))[0];
+ const clamp=()=>Math.max(0,Math.min(100,Math.round((Number(inp.value)||0)*100)/100));
+ const show=()=>{const v=clamp();
+  live.textContent=!v?"No discount \u2014 this party is billed at MRP."
+   :sample?"For example "+(sample.name||sample.sku)+": "+money(sample.price)+" \u2192 "+money(sample.price*(100-v)/100)
+          :v+"% off every MRP.";};
+ inp.oninput=show;show();
+ const save=el("button",{class:"btn",type:"button",text:"Save discount",onclick:async()=>{
+  const v=clamp();save.disabled=true;save.textContent="Saving\u2026";
+  const ok=await saveDiscount(p.id,v);
+  sheet.remove();
+  if(ok){toast(v?v+"% off MRP set for "+p.name:"Discount cleared for "+p.name);if(after)after()}}});
+ const panel=el("div",{class:"panel"},[el("h3",{text:"Discount for "+p.name}),
+  el("div",{class:"field"},[el("label",{text:"Percent off MRP"}),inp]),live,
+  el("div",{style:"height:14px"}),save,
+  el("button",{class:"btn ghost",type:"button",text:"Cancel",style:"margin-top:8px",onclick:()=>sheet.remove()})]);
+ const sheet=el("div",{class:"sheet",onclick:e=>{if(e.target===sheet)sheet.remove()}},[panel]);
+ document.body.append(sheet);setTimeout(()=>{try{inp.focus();inp.select()}catch(e){}},60)}
+
 function confirmSheet(title,body,onYes){
  const panel=el("div",{class:"panel"},[el("h3",{text:title}),
   el("div",{class:"note",style:"padding:0 2px 12px",text:body}),
@@ -1129,7 +1159,9 @@ function adminNetRate(host){
   const d=discOf(p.id);
   head.append(el("div",{style:"display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"},[
    el("div",{class:"pname",text:p.name}),
-   el("span",{class:"chip "+(d>0?"ok":"grey"),text:d>0?d+"% off MRP":"No discount set"})]));
+   el("span",{class:"chip "+(d>0?"ok":"grey"),text:d>0?d+"% off MRP":"No discount set"}),
+   canSetDiscount()?el("button",{class:"lnk",type:"button",text:d>0?"Change":"Set discount",
+     onclick:()=>discountSheet(p,()=>{draw();renderParty();renderCart();renderBar()})}):null]));
   if(partyLine(p))head.append(el("div",{class:"psku",style:"margin-top:4px",text:partyLine(p)}));
   const list=ST.products.filter(x=>x.active!==false&&Number(x.price)>0)
    .sort((a,b)=>(a.name||"").localeCompare(b.name||""));

@@ -283,7 +283,7 @@ h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
 "use strict";
 const ST={products:[],orders:[],vault:{},vault2:{},config:null,cart:[],qty:{},view:"vOrder",isAdmin:false,atab:"dash",ordFilter:"all",coll:"",pq:"",pqp:"",pqd:"",rateParty:null,partyRates:{},prodRates:{},pqc:"",orderRates:{},teamSpan:"month",parties:[],partyId:null,contacts:{},contactId:null,adhoc:null,staff:[],me:"",meId:"",meRole:"",gate:true,gateStep:"list",db:null,dl:null,loaded:{p:false,o:false,s:false,pt:false},editSku:null};
 const DEF={company:"Vola Order Desk",currency:"INR",locale:"en-IN",low:5,capPct:20,capMax:50};
-const BUILD="2026-12-24.12";
+const BUILD="2026-12-24.13";
 const STATUS=["new","confirmed","dispatched","completed","cancelled"];
 const OPEN=["new","confirmed"];
 
@@ -475,6 +475,20 @@ function whAdvice(o){
  if(okg)return {pick:"goregaon",both:false};
  return {pick:null,both:false,split:true,
   short:items.filter(it=>whHave(it.sku,"bhiwandi")<(Number(it.qty)||0)&&whHave(it.sku,"goregaon")<(Number(it.qty)||0))}}
+function needsSheet(o){
+ return ["dispatched","completed"].indexOf(o.status)>=0 && o.stockApplied && !o.sheet_pushed_at
+        && ["senior","support","admin"].indexOf(ST.meRole)>=0}
+async function sendToSheet(o,btn){
+ btn.disabled=true;btn.textContent="Sending\u2026";
+ try{const r=await sb.functions.invoke("stock_push",{body:{order_id:o.id}});
+  if(r&&r.error){toast(await fnError(r.error));btn.disabled=false;btn.textContent="Send to sheet";return}
+  const d=r&&r.data;
+  if(d&&d.error)throw new Error(d.error);
+  if(d&&d.skipped){toast("Nothing sent: "+d.skipped)}
+  else toast(o.id+" written to the sheet");
+  await loadAll()}
+ catch(e){toast(errMsg(e));btn.disabled=false;btn.textContent="Send to sheet"}}
+
 function canPickWarehouse(o){
  return ["senior","support","admin"].indexOf(ST.meRole)>=0&&["new","confirmed"].indexOf(o.status)>=0}
 
@@ -557,6 +571,8 @@ function orderRow(o){const items=el("div",{class:"items"},
  const netline=(nr&&Math.abs(nr.net-(Number(o.total)||0))>0.005)?el("div",{class:"note",style:"padding:4px 0 0",
   text:nr.d==null?("Billing "+money(nr.net))
                  :("Net "+money(nr.net)+"  \u00b7  "+(nr.d>0?nr.d+"% off MRP":"clearance"))}):null;
+ const sheetline=needsSheet(o)?el("div",{class:"note",style:"padding:4px 0 0",
+  text:"Stock came off here but this order never reached the Google Sheet."}):null;
  const edline=o.original_total!=null?el("div",{class:"note",style:"padding:4px 0 0",
   text:"Trimmed by "+(ownerName(o.edited_by)||"Rakhi Ma'am")+"  \u00b7  was "+money(o.original_total)+"  \u00b7  "+fmtDate(o.edited_at)}):null;
  const stamp=o.approved_at?el("div",{class:"note",style:"padding:4px 0 0",
@@ -577,8 +593,11 @@ function orderRow(o){const items=el("div",{class:"items"},
   whBox=el("div",{},[el("div",{class:"note",style:"padding:6px 0 0",
    text:(o.warehouse?"Dispatching from "+WH[o.warehouse]+".  ":"Dispatch from \u2014 not chosen yet.  ")+line}),row])}
  const kids=[el("div",{class:"hd"},[el("span",{class:"id",text:o.id}),statusChip(o.status),el("span",{class:"amt",text:money(o.total)})]),
-  el("div",{class:"cust",text:o.customer||"(no customer name)"}),items,foot,netline,edline,stamp,whBox];
+  el("div",{class:"cust",text:o.customer||"(no customer name)"}),items,foot,netline,edline,sheetline,stamp,whBox];
  const bar=el("div",{class:"statrow"});let any=false;
+ if(needsSheet(o)){
+  const sb2=el("button",{type:"button",text:"Send to sheet",onclick:()=>sendToSheet(o,sb2)});
+  bar.append(sb2);any=true}
  if(canEditItems(o)){
   bar.append(el("button",{type:"button",text:"Edit items",onclick:()=>editItemsSheet(o)}));any=true}
  if(canApprove()&&o.status==="new"){

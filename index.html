@@ -283,7 +283,7 @@ h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
 "use strict";
 const ST={products:[],orders:[],vault:{},config:null,cart:[],qty:{},view:"vOrder",isAdmin:false,atab:"dash",ordFilter:"all",coll:"",pq:"",pqp:"",pqd:"",rateParty:null,partyRates:{},prodRates:{},pqc:"",orderRates:{},teamSpan:"month",parties:[],partyId:null,contacts:{},contactId:null,adhoc:null,staff:[],me:"",meId:"",meRole:"",gate:true,gateStep:"list",db:null,dl:null,loaded:{p:false,o:false,s:false,pt:false},editSku:null};
 const DEF={company:"Vola Order Desk",currency:"INR",locale:"en-IN",low:5,capPct:20,capMax:50};
-const BUILD="2026-12-24.6";
+const BUILD="2026-12-24.8";
 const STATUS=["new","confirmed","dispatched","completed","cancelled"];
 const OPEN=["new","confirmed"];
 
@@ -461,6 +461,7 @@ function renderTotals(){const t=$("#cartTotals");if(!t)return;t.textContent="";
 
 function isSenior(){return ["senior","admin","owner","support"].indexOf(ST.meRole)>=0}
 function canDispatch(){return ST.meRole==="admin"||ST.meRole==="support"}
+function canSeeAnalysis(){return ["owner","senior","admin"].indexOf(ST.meRole)>=0}
 function canSetStock(){return ST.meRole==="admin"||ST.meRole==="senior"}
 function canSetDiscount(){return ST.meRole==="admin"||ST.meRole==="senior"}
 function discOf(partyId){const v=ST.partyRates[partyId];return v==null?0:Number(v)||0}
@@ -633,8 +634,10 @@ function renderAdmin(){const host=$("#vAdmin");if(ST.view!=="vAdmin")return;if(b
  if(!isSenior()){host.append(el("div",{class:"card lock"},[
   el("div",{class:"big",text:"\ud83d\udd12"}),el("h3",{text:"Office only"}),
   el("p",{text:"The catalogue, stock figures and order status are managed from the office login. Your own orders are on the Orders tab."})]));return}
- const LBL={dash:"Dashboard",prod:"Products",party:"Parties",disc:"Discounts",clear:"Clearance",rate:"Net rate",orders:"Orders",team:"Team",set:"Settings"};
- const TABS=canEdit()?["dash","prod","party","disc","clear","rate","orders","team","set"]:["dash","prod","party","disc","clear","rate","orders","team"];
+ const LBL={dash:"Dashboard",prod:"Products",stk:"Stock analysis",party:"Parties",disc:"Discounts",clear:"Clearance",rate:"Net rate",orders:"Orders",team:"Team",set:"Settings"};
+ const TABS=(canEdit()?["dash","prod","stk","party","disc","clear","rate","orders","team","set"]
+                      :["dash","prod","stk","party","disc","clear","rate","orders","team"])
+  .filter(t=>t!=="stk"||canSeeAnalysis());
  if(TABS.indexOf(ST.atab)<0)ST.atab="dash";
  if(!canEdit())host.append(el("div",{class:"note",style:"padding:2px 2px 0",
   text:canSetDiscount()?"You can set stock and discounts here. The catalogue, parties and order status are managed from the office login."
@@ -643,6 +646,7 @@ function renderAdmin(){const host=$("#vAdmin");if(ST.view!=="vAdmin")return;if(b
  host.append(tabs);
  if(ST.atab==="dash")adminDash(host);
  else if(ST.atab==="disc")adminDiscounts(host);
+ else if(ST.atab==="stk")adminStock(host);
  else if(ST.atab==="clear")adminClearance(host);
  else if(ST.atab==="rate")adminNetRate(host);
  else if(ST.atab==="prod")adminProducts(host);
@@ -654,8 +658,28 @@ function renderAdmin(){const host=$("#vAdmin");if(ST.view!=="vAdmin")return;if(b
 
 function adminProducts(host){const alloc=allocated();
  if(canEdit())host.append(el("button",{class:"btn",type:"button",text:"+  Add product",onclick:()=>productSheet(null)}));
- if(canSetStock())host.append(el("button",{class:canEdit()?"btn ghost":"btn",type:"button",text:"\u21c5  Bulk stock update",
-  style:canEdit()?"margin-top:8px":"",onclick:bulkStockSheet}));
+ if(canSetStock()){
+  const cc0=ST.config||{};
+  if(cc0.stock_sheet_url){
+   const rb=el("button",{class:canEdit()?"btn ghost":"btn",type:"button",text:"\u27f3  Refresh stock from Google Sheet",
+    style:canEdit()?"margin-top:8px":"",onclick:async()=>{
+     rb.disabled=true;rb.textContent="Reading the sheet\u2026";
+     try{const r=await sb.functions.invoke("stock_sync",{body:{}});
+      const d=r&&r.data;
+      if(r&&r.error)throw r.error;
+      if(d&&d.error)throw new Error(d.error);
+      await loadAll();
+      toast((d&&d.updated!=null?d.updated:0)+" SKUs updated"+(d&&d.unknown_count?"  \u00b7  "+d.unknown_count+" not in the catalogue":""));
+      if(d&&d.unknown_count)confirmSheet("Not in the catalogue",
+        (d.unknown||[]).join(", ")+(d.unknown_count>(d.unknown||[]).length?" and "+(d.unknown_count-(d.unknown||[]).length)+" more":"")+
+        ". Their quantities were skipped.",()=>{});}
+     catch(e){toast(errMsg(e))}
+     rb.disabled=false;rb.textContent="\u27f3  Refresh stock from Google Sheet"}});
+   host.append(rb);
+   if(cc0.stock_synced_at)host.append(el("div",{class:"note",style:"padding:6px 2px 0",
+    text:"Last refreshed "+fmtDate(cc0.stock_synced_at)+(cc0.stock_synced_note?"  \u00b7  "+cc0.stock_synced_note:"")}));}
+  host.append(el("button",{class:"btn ghost",type:"button",text:"\u21c5  Bulk stock update",
+   style:"margin-top:8px",onclick:bulkStockSheet}));}
  const search=el("input",{type:"search",value:ST.pq,placeholder:"Filter by SKU, name or collection",autocomplete:"off","aria-label":"Filter catalogue",style:"width:100%;margin-top:14px;padding:11px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);outline:0;font-size:15px",oninput:e=>{ST.pq=e.target.value;const t=e.target;renderAdminList();}});
  host.append(search);
  let list=ST.products.slice().sort((a,b)=>(a.sku||"").localeCompare(b.sku||""));
@@ -1306,6 +1330,111 @@ async function saveProductRate(sku,val){
 
 // dead stock and end-of-life lines: a flat selling price per SKU that replaces
 // whatever standing discount the party has, for every party
+// what has actually left the warehouse, by SKU, over whatever history exists
+function stockStats(){
+ const now=Date.now(),sold={};let earliest=null;
+ for(const o of ST.orders){
+  if(["dispatched","completed"].indexOf(o.status)<0)continue;
+  const t=Date.parse(o.dispatched_at||o.createdAt||"")||now;
+  if(earliest==null||t<earliest)earliest=t;
+  for(const it of (o.items||[])){
+   const s=sold[it.sku]||(sold[it.sku]={units:0,value:0,last:0,orders:0});
+   const q=Number(it.qty)||0;
+   s.units+=q;s.value+=q*(Number(it.price)||0);s.orders++;if(t>s.last)s.last=t}}
+ const days=earliest?Math.max(7,Math.round((now-earliest)/86400000)):0;
+ const rows=ST.products.filter(p=>p.active!==false).map(p=>{
+  const s=sold[p.sku]||{units:0,value:0,last:0,orders:0};
+  const real=ST.vault[p.sku]==null?null:Number(ST.vault[p.sku]);
+  const perWeek=days?s.units/(days/7):0;
+  return {sku:p.sku,name:p.name||p.sku,price:Number(p.price)||0,real:real,
+   units:s.units,value:s.value,orders:s.orders,perWeek:perWeek,
+   cover:(perWeek>0&&real!=null)?real/perWeek:null,
+   idle:s.last?Math.round((now-s.last)/86400000):null}});
+ // ranked against each other rather than against a fixed number, so the groups
+ // stay meaningful whether there are five SKUs or five hundred
+ const movers=rows.filter(r=>r.units>0).sort((a,b)=>b.perWeek-a.perWeek);
+ const nFast=Math.max(1,Math.round(movers.length*0.2));
+ const nSlow=Math.max(1,Math.round(movers.length*0.4));
+ for(const r of rows)r.cls="none";
+ movers.forEach((r,i)=>{r.cls=i<nFast?"fast":(i>=movers.length-nSlow?"slow":"steady")});
+ return {rows:rows,days:days,sales:movers.length}}
+
+const COVER_TARGET=8;   // weeks of stock worth holding
+function adminStock(host){
+ const st=stockStats();
+ if(!st.days){
+  host.append(el("div",{class:"empty"},[el("b",{text:"Nothing has been dispatched yet"}),
+   "Once orders start going out, this page shows what moves, what sits, and when each line runs out."]));return}
+ host.append(el("div",{class:"note",style:"padding:2px 2px 10px",
+  text:"Worked out from "+st.days+" day"+(st.days===1?"":"s")+" of dispatched and completed orders. "+
+   (st.days<60?"That is a short run, so read the rates as a first indication rather than a forecast.":"")+
+   " Salespeople and support cannot see this page."}));
+
+ const sum=(f)=>st.rows.reduce((a,r)=>a+f(r),0);
+ const tiles=el("div",{class:"kpis"});
+ const tile=(lab,val,sub)=>tiles.append(el("div",{class:"kpi"},[el("div",{class:"lab",text:lab}),
+  el("div",{class:"val",text:val}),sub?el("div",{class:"sub",text:sub}):null]));
+ tile("Lines that moved",String(st.sales),"of "+st.rows.length+" live SKUs");
+ tile("Never sold",String(st.rows.filter(r=>r.cls==="none").length),"no dispatch in this period");
+ tile("Running out",String(st.rows.filter(r=>r.cover!=null&&r.cover<2).length),"under 2 weeks of cover");
+ tile("Sitting long",String(st.rows.filter(r=>r.cover!=null&&r.cover>26).length),"over 6 months of cover");
+ host.append(tiles);
+
+ const MODES=[["fast","Fast moving"],["slow","Slow moving"],["none","Never sold"],
+   ["reorder","Reorder now"],["over","Overstocked"],["all","Everything"]];
+ if(!ST.stkMode)ST.stkMode="fast";
+ const chips=el("div",{class:"atabs",style:"margin-top:12px"},MODES.map(m=>
+  el("button",{type:"button","aria-pressed":String(ST.stkMode===m[0]),text:m[1],
+   onclick:()=>{ST.stkMode=m[0];renderAdmin()}})));
+ host.append(chips);
+
+ let rows=st.rows.slice();
+ const M=ST.stkMode;
+ if(M==="fast")rows=rows.filter(r=>r.cls==="fast").sort((a,b)=>b.perWeek-a.perWeek);
+ else if(M==="slow")rows=rows.filter(r=>r.cls==="slow"&&r.units>0).sort((a,b)=>a.perWeek-b.perWeek);
+ else if(M==="none")rows=rows.filter(r=>r.cls==="none").sort((a,b)=>(b.real||0)-(a.real||0));
+ else if(M==="reorder")rows=rows.filter(r=>r.cover!=null&&r.cover<2).sort((a,b)=>a.cover-b.cover);
+ else if(M==="over")rows=rows.filter(r=>r.cover!=null&&r.cover>26).sort((a,b)=>b.cover-a.cover);
+ else rows.sort((a,b)=>b.perWeek-a.perWeek||(b.real||0)-(a.real||0));
+
+ const card=el("div",{class:"card",style:"margin-top:10px"});
+ if(!rows.length)card.append(el("div",{class:"empty",text:"Nothing in this group."}));
+ const LIM=60;
+ for(const r of rows.slice(0,LIM)){
+  const need=r.perWeek>0&&r.real!=null?Math.ceil(r.perWeek*COVER_TARGET-r.real):0;
+  const outOn=(r.cover!=null)?new Date(Date.now()+r.cover*7*86400000):null;
+  const guess=r.units===0
+   ?(r.real?"Not dispatched once. "+r.real+" sitting in the warehouse.":"Not dispatched once.")
+   :(r.real==null?"About "+r.perWeek.toFixed(1)+" a week. No warehouse figure yet."
+    :(r.cover==null?"":"About "+r.perWeek.toFixed(1)+" a week \u00b7 "+
+      (r.cover<52?r.cover.toFixed(1)+" weeks of cover":"over a year of cover")+
+      (outOn&&r.cover<52?" \u00b7 empty around "+fmtDate(outOn.toISOString()).split(",")[0]:"")));
+  const chip=r.cls==="fast"?el("span",{class:"chip ok",text:"Fast"})
+   :r.cls==="slow"?el("span",{class:"chip low",text:"Slow"})
+   :r.cls==="none"?el("span",{class:"chip grey",text:"Never sold"})
+   :el("span",{class:"chip grey",text:"Steady"});
+  card.append(el("div",{class:"prow"},[
+   el("div",{class:"main"},[
+    el("div",{class:"pname",text:r.name}),
+    el("div",{class:"psku",text:r.sku+(r.price?"  \u00b7  "+money(r.price):"")}),
+    el("div",{class:"sgrid"},[
+     el("span",{},[el("i",{text:"Sold "}),el("b",{class:"num",text:String(r.units)})]),
+     el("span",{},[el("i",{text:"In stock "}),el("b",{class:"num",text:r.real==null?"\u2014":String(r.real)})]),
+     r.idle!=null?el("span",{},[el("i",{text:"Last out "}),el("b",{class:"num",text:r.idle+"d ago"})]):null,
+     chip,
+     (need>0)?el("span",{class:"chip low",text:"Order ~"+need}):null]),
+    el("div",{class:"note",style:"padding:4px 0 0",text:guess})])]))}
+ host.append(card);
+ if(rows.length>LIM)host.append(el("div",{class:"note",text:"Showing the first "+LIM+" of "+rows.length+"."}));
+ host.append(el("button",{class:"btn ghost",type:"button",text:"Export this analysis (CSV)",style:"margin-top:12px",
+  onclick:()=>{const out=[["SKU","Name","Sold","In stock","Per week","Weeks of cover","Group","Suggested order"]];
+   for(const r of st.rows)out.push([r.sku,r.name,r.units,r.real==null?"":r.real,
+    Math.round(r.perWeek*100)/100,r.cover==null?"":Math.round(r.cover*10)/10,r.cls,
+    (r.perWeek>0&&r.real!=null&&Math.ceil(r.perWeek*COVER_TARGET-r.real)>0)?Math.ceil(r.perWeek*COVER_TARGET-r.real):""]);
+   saveFile("stock-analysis.csv",csv(out))}}));
+ host.append(el("div",{class:"note",
+  text:"A suggested order is what it would take to hold "+COVER_TARGET+" weeks at the current rate. It assumes trade carries on as it has, so treat a festival or a one-off bulk order as the exception it is."}))}
+
 function adminClearance(host){
  const rw=canSetDiscount();
  host.append(el("div",{class:"note",style:"padding:2px 2px 10px",
@@ -1601,6 +1730,18 @@ function adminSettings(host){const c=cfg();const f={};
    try{const a=await sb.from("settings").update(patch).eq("id",1);if(a.error)throw a.error;
     await loadAll();toast("Billing details saved")}catch(e){toast(errMsg(e))}}})]);
  host.append(el("div",{class:"sect",text:"Billing details on carton labels"}),bill);
+ const sheetIn=el("input",{id:"g_sheet",autocomplete:"off",value:cc.stock_sheet_url||"",
+  placeholder:"https://docs.google.com/spreadsheets/d/\u2026"});
+ const sheetCard=el("div",{class:"card pad"},[
+  el("div",{class:"field"},[el("label",{for:"g_sheet",text:"Stock sheet link"}),sheetIn,
+   el("div",{class:"note",style:"padding:4px 2px 0",
+    text:"Share that sheet as \u201canyone with the link can view\u201d. First column the SKU, second the warehouse quantity \u2014 a header row is fine. Rakhi Ma\u2019am can then refresh stock from the Products tab."})]),
+  el("button",{class:"btn",type:"button",text:"Save sheet link",onclick:async()=>{
+   try{const a=await sb.from("settings").update({stock_sheet_url:(sheetIn.value||"").trim()}).eq("id",1);
+    if(a.error)throw a.error;await loadAll();toast("Sheet link saved")}catch(e){toast(errMsg(e))}}}),
+  cc.stock_synced_at?el("div",{class:"note",style:"padding:8px 2px 0",
+   text:"Last refreshed "+fmtDate(cc.stock_synced_at)+(cc.stock_synced_note?"  \u00b7  "+cc.stock_synced_note:"")}):null]);
+ host.append(el("div",{class:"sect",text:"Stock from Google Sheets"}),sheetCard);
  host.append(el("button",{class:"btn ghost",type:"button",text:"Sign out of this phone",style:"margin-top:14px",onclick:()=>{confirmSignOut()}}));
  host.append(el("div",{class:"note",style:"font-variant-numeric:tabular-nums",text:"App version "+BUILD+". If a change I made is not showing, reload the page once."}));
  host.append(el("div",{class:"note",text:"Real stock figures live in a table only the office login can read. The sales team's logins cannot reach them, even through the browser."}))}

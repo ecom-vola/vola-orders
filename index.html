@@ -283,7 +283,7 @@ h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
 "use strict";
 const ST={products:[],orders:[],vault:{},config:null,cart:[],qty:{},view:"vOrder",isAdmin:false,atab:"dash",ordFilter:"all",coll:"",pq:"",pqp:"",pqd:"",rateParty:null,partyRates:{},prodRates:{},pqc:"",orderRates:{},teamSpan:"month",parties:[],partyId:null,contacts:{},contactId:null,adhoc:null,staff:[],me:"",meId:"",meRole:"",gate:true,gateStep:"list",db:null,dl:null,loaded:{p:false,o:false,s:false,pt:false},editSku:null};
 const DEF={company:"Vola Order Desk",currency:"INR",locale:"en-IN",low:5,capPct:20,capMax:50};
-const BUILD="2026-12-24.4";
+const BUILD="2026-12-24.5";
 const STATUS=["new","confirmed","dispatched","completed","cancelled"];
 const OPEN=["new","confirmed"];
 
@@ -534,9 +534,10 @@ function statusChip(s){const m={"new":"low",confirmed:"ok",dispatched:"amberchip
 function orderRow(o){const items=el("div",{class:"items"},
   (o.items||[]).map(it=>el("div",{},[el("span",{text:it.qty+" \u00d7 "+it.sku+(it.name?" \u00b7 "+it.name:"")}),el("span",{text:money(it.qty*(Number(it.price)||0))})])));
  const foot=el("div",{class:"note",text:[o.salesperson?"By "+o.salesperson+(o.region?" ("+o.region+")":""):"",fmtDate(o.createdAt),o.city||"",o.party_contact||"",o.phone||"",o.party_gstin?"GST "+o.party_gstin:"",o.party_address||"",o.note?"Note: "+o.note:""].filter(Boolean).join("  \u00b7  ")});
- const nr=isSenior()?ST.orderRates[o.id]:null;
+ const nr=ST.orderRates[o.id];
  const netline=(nr&&Math.abs(nr.net-(Number(o.total)||0))>0.005)?el("div",{class:"note",style:"padding:4px 0 0",
-  text:"Net "+money(nr.net)+"  \u00b7  "+(nr.d>0?nr.d+"% off MRP":"clearance")}):null;
+  text:nr.d==null?("Billing "+money(nr.net))
+                 :("Net "+money(nr.net)+"  \u00b7  "+(nr.d>0?nr.d+"% off MRP":"clearance"))}):null;
  const edline=o.original_total!=null?el("div",{class:"note",style:"padding:4px 0 0",
   text:"Trimmed by "+(ownerName(o.edited_by)||"Rakhi Ma'am")+"  \u00b7  was "+money(o.original_total)+"  \u00b7  "+fmtDate(o.edited_at)}):null;
  const stamp=o.approved_at?el("div",{class:"note",style:"padding:4px 0 0",
@@ -1630,10 +1631,13 @@ async function loadAll(){
    ST.partyRates={};for(const r of (pr.data||[]))ST.partyRates[r.party_id]=Number(r.discount_pct)||0;
    const cr=await sb.from("product_rates").select("sku,net_rate");
    ST.prodRates={};for(const r of (cr.data||[]))ST.prodRates[r.sku]=Number(r.net_rate);
-   const orr=await sb.from("order_rates").select("order_id,discount_pct,net_total");
-   ST.orderRates={};for(const r of (orr.data||[]))ST.orderRates[r.order_id]={d:Number(r.discount_pct)||0,net:Number(r.net_total)||0};
    const v=await sb.from("stock_private").select("*");
    const m={};(v.data||[]).forEach(r=>m[r.sku]=r.real_qty);ST.vault=m}
+  try{const nr=await sb.rpc("order_nets");
+   ST.orderRates={};
+   for(const r of (nr.data||[]))ST.orderRates[r.order_id]=
+    {d:r.discount_pct==null?null:Number(r.discount_pct),net:Number(r.net_total)||0}}
+  catch(e){ST.orderRates={}}
   banner("");render()}
  catch(e){banner(errMsg(e));ST.loaded.p=ST.loaded.o=ST.loaded.s=ST.loaded.pt=true;render()}}
 

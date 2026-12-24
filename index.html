@@ -283,7 +283,7 @@ h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
 "use strict";
 const ST={products:[],orders:[],vault:{},config:null,cart:[],qty:{},view:"vOrder",isAdmin:false,atab:"dash",ordFilter:"all",coll:"",pq:"",pqp:"",pqd:"",rateParty:null,partyRates:{},prodRates:{},pqc:"",orderRates:{},teamSpan:"month",parties:[],partyId:null,contacts:{},contactId:null,adhoc:null,staff:[],me:"",meId:"",meRole:"",gate:true,gateStep:"list",db:null,dl:null,loaded:{p:false,o:false,s:false,pt:false},editSku:null};
 const DEF={company:"Vola Order Desk",currency:"INR",locale:"en-IN",low:5,capPct:20,capMax:50};
-const BUILD="2026-12-24.5";
+const BUILD="2026-12-24.6";
 const STATUS=["new","confirmed","dispatched","completed","cancelled"];
 const OPEN=["new","confirmed"];
 
@@ -461,6 +461,7 @@ function renderTotals(){const t=$("#cartTotals");if(!t)return;t.textContent="";
 
 function isSenior(){return ["senior","admin","owner","support"].indexOf(ST.meRole)>=0}
 function canDispatch(){return ST.meRole==="admin"||ST.meRole==="support"}
+function canSetStock(){return ST.meRole==="admin"||ST.meRole==="senior"}
 function canSetDiscount(){return ST.meRole==="admin"||ST.meRole==="senior"}
 function discOf(partyId){const v=ST.partyRates[partyId];return v==null?0:Number(v)||0}
 function rateOf(sku){const v=ST.prodRates[sku];return v==null?null:Number(v)}
@@ -636,7 +637,7 @@ function renderAdmin(){const host=$("#vAdmin");if(ST.view!=="vAdmin")return;if(b
  const TABS=canEdit()?["dash","prod","party","disc","clear","rate","orders","team","set"]:["dash","prod","party","disc","clear","rate","orders","team"];
  if(TABS.indexOf(ST.atab)<0)ST.atab="dash";
  if(!canEdit())host.append(el("div",{class:"note",style:"padding:2px 2px 0",
-  text:canSetDiscount()?"You can set discounts here. The catalogue, parties and order status are managed from the office login."
+  text:canSetDiscount()?"You can set stock and discounts here. The catalogue, parties and order status are managed from the office login."
                        :"You can see everything here. Changes are made from the office login."}));
  const tabs=el("div",{class:"atabs"},TABS.map(t=>el("button",{type:"button","aria-pressed":String(ST.atab===t),text:LBL[t],onclick:()=>{ST.atab=t;renderAdmin()}})));
  host.append(tabs);
@@ -652,9 +653,9 @@ function renderAdmin(){const host=$("#vAdmin");if(ST.view!=="vAdmin")return;if(b
  host.append(el("div",{style:"height:30px"}))}
 
 function adminProducts(host){const alloc=allocated();
- if(canEdit()){
-  host.append(el("button",{class:"btn",type:"button",text:"+  Add product",onclick:()=>productSheet(null)}));
-  host.append(el("button",{class:"btn ghost",type:"button",text:"\u21c5  Bulk stock update",style:"margin-top:8px",onclick:bulkStockSheet}))}
+ if(canEdit())host.append(el("button",{class:"btn",type:"button",text:"+  Add product",onclick:()=>productSheet(null)}));
+ if(canSetStock())host.append(el("button",{class:canEdit()?"btn ghost":"btn",type:"button",text:"\u21c5  Bulk stock update",
+  style:canEdit()?"margin-top:8px":"",onclick:bulkStockSheet}));
  const search=el("input",{type:"search",value:ST.pq,placeholder:"Filter by SKU, name or collection",autocomplete:"off","aria-label":"Filter catalogue",style:"width:100%;margin-top:14px;padding:11px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);outline:0;font-size:15px",oninput:e=>{ST.pq=e.target.value;const t=e.target;renderAdminList();}});
  host.append(search);
  let list=ST.products.slice().sort((a,b)=>(a.sku||"").localeCompare(b.sku||""));
@@ -704,7 +705,33 @@ function adminProductRow(p,alloc){const real=ST.vault[p.sku]==null?null:Number(S
      el("span",{},[el("i",{text:"Shown "}),el("b",{class:"num",text:String(Number(p.sellable)||0)})]),
      el("span",{},[el("i",{text:"On order "}),el("b",{class:"num",text:String((alloc||{})[p.sku]||0)})]),
      p.active===false?el("span",{class:"chip grey",text:"Hidden"}):null])]),
-   canEdit()?el("button",{class:"icobtn",type:"button",text:"\u270e","aria-label":"Edit "+p.sku,onclick:()=>productSheet(p)}):null])}
+   canEdit()?el("button",{class:"icobtn",type:"button",text:"\u270e","aria-label":"Edit "+p.sku,onclick:()=>productSheet(p)})
+   :(canSetStock()?el("button",{class:"icobtn",type:"button",text:"\u2317","aria-label":"Set stock for "+p.sku,onclick:()=>stockSheet(p)}):null)])}
+
+function stockSheet(p){
+ const real=ST.vault[p.sku]==null?null:Number(ST.vault[p.sku]);
+ const cfgv=ST.config||{};
+ const pct=Number(cfgv.cap_pct)||20, mx=Number(cfgv.cap_max)||50;
+ const rin=el("input",{type:"number",inputmode:"numeric",min:"0",step:"1",value:real==null?"":String(real),placeholder:"0",
+  style:"width:100%;background:var(--surface);border:1.5px solid var(--line);border-radius:10px;padding:11px 12px;outline:0;font-size:17px;font-weight:600;font-variant-numeric:tabular-nums"});
+ const live=el("div",{class:"note",style:"padding:8px 2px 0"});
+ const show=()=>{const v=Math.max(0,Math.floor(Number(rin.value)||0));
+  live.textContent="The sales team will see "+Math.min(mx,Math.ceil(v*pct/100))+" of these ("+pct+"% of the warehouse figure, never more than "+mx+")."};
+ rin.oninput=show;show();
+ const save=el("button",{class:"btn",type:"button",text:"Save stock",onclick:async()=>{
+  const v=Math.max(0,Math.floor(Number(rin.value)||0));
+  save.disabled=true;save.textContent="Saving\u2026";
+  try{const a=await sb.rpc("set_stock",{p_rows:[{sku:p.sku,real:v}]});
+   if(a.error)throw a.error;
+   sheet.remove();await loadAll();toast((p.name||p.sku)+" set to "+v)}
+  catch(e){toast(errMsg(e));save.disabled=false;save.textContent="Save stock"}}});
+ const panel=el("div",{class:"panel"},[el("h3",{text:"Stock for "+(p.name||p.sku)}),
+  el("div",{class:"note",style:"padding:0 2px 12px",text:p.sku}),
+  el("div",{class:"field"},[el("label",{text:"In the warehouse"}),rin]),live,
+  el("div",{style:"height:14px"}),save,
+  el("button",{class:"btn ghost",type:"button",text:"Cancel",style:"margin-top:8px",onclick:()=>sheet.remove()})]);
+ const sheet=el("div",{class:"sheet",onclick:e=>{if(e.target===sheet)sheet.remove()}},[panel]);
+ document.body.append(sheet);setTimeout(()=>{try{rin.focus();rin.select()}catch(e){}},60)}
 
 function renderAdminList(){const old=document.getElementById("admList");if(!old)return;
  let list=ST.products.slice().sort((a,b)=>(a.sku||"").localeCompare(b.sku||""));
@@ -740,19 +767,13 @@ function bulkStockSheet(){const c=cfg();
   const hits=rows.filter(r=>known.has(r.sku)),miss=rows.filter(r=>!known.has(r.sku));
   btn.disabled=true;let done=0,fail=0;
   const c2=cfg();
-  const prodRows=[],stockRows=[];
-  for(const r of hits){
-   const shown=r.shown!=null?r.shown:Math.max(0,Math.min(Number(c2.capMax)||50,Math.ceil(r.real*(Number(c2.capPct)||20)/100)));
-   prodRows.push({sku:r.sku,sellable:shown,updated_at:new Date().toISOString()});
-   stockRows.push({sku:r.sku,real_qty:r.real,updated_at:new Date().toISOString()})}
+  const payload=hits.map(r=>r.shown!=null?{sku:r.sku,real:r.real,shown:r.shown}:{sku:r.sku,real:r.real});
   try{
-   for(let i=0;i<prodRows.length;i+=200){
-    bar.textContent="Updating\u2026 "+Math.min(i+200,prodRows.length)+" of "+prodRows.length;
-    const a=await sb.from("products").upsert(prodRows.slice(i,i+200),{onConflict:"sku"});
+   for(let i=0;i<payload.length;i+=200){
+    bar.textContent="Updating\u2026 "+Math.min(i+200,payload.length)+" of "+payload.length;
+    const a=await sb.rpc("set_stock",{p_rows:payload.slice(i,i+200)});
     if(a.error)throw a.error;
-    const b=await sb.from("stock_private").upsert(stockRows.slice(i,i+200),{onConflict:"sku"});
-    if(b.error)throw b.error;
-    done+=prodRows.slice(i,i+200).length}}
+    done+=payload.slice(i,i+200).length}}
   catch(e){fail=hits.length-done;bar.textContent=errMsg(e)}
   await loadAll();
   btn.disabled=false;

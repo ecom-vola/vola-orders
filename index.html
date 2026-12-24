@@ -114,6 +114,7 @@ h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
 .btn.ghost{background:var(--surface);color:var(--ink);border:1.5px solid var(--line)}
 .btn.danger{background:var(--red-soft);color:var(--red);border:1.5px solid transparent}
 .lnk{color:var(--brand);font-size:13px;font-weight:600;padding:4px}
+.btn.tiny{width:auto;padding:5px 12px;font-size:13px;border-radius:8px;margin:0}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .pdet{display:grid;gap:5px;margin-top:9px;font-size:13px;color:var(--ink2);line-height:1.45}
 .pdet span i{font-style:normal;color:var(--mute);display:inline-block;min-width:78px}
@@ -280,9 +281,9 @@ h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
 
 <script>
 "use strict";
-const ST={products:[],orders:[],vault:{},config:null,cart:[],qty:{},view:"vOrder",isAdmin:false,atab:"dash",ordFilter:"all",coll:"",pq:"",pqp:"",pqd:"",rateParty:null,partyRates:{},orderRates:{},teamSpan:"month",parties:[],partyId:null,staff:[],me:"",meId:"",meRole:"",gate:true,gateStep:"list",db:null,dl:null,loaded:{p:false,o:false,s:false,pt:false},editSku:null};
+const ST={products:[],orders:[],vault:{},config:null,cart:[],qty:{},view:"vOrder",isAdmin:false,atab:"dash",ordFilter:"all",coll:"",pq:"",pqp:"",pqd:"",rateParty:null,partyRates:{},orderRates:{},teamSpan:"month",parties:[],partyId:null,contacts:{},contactId:null,adhoc:null,staff:[],me:"",meId:"",meRole:"",gate:true,gateStep:"list",db:null,dl:null,loaded:{p:false,o:false,s:false,pt:false},editSku:null};
 const DEF={company:"Vola Order Desk",currency:"INR",locale:"en-IN",low:5,capPct:20,capMax:50};
-const BUILD="2026-12-24.1";
+const BUILD="2026-12-24.2";
 const STATUS=["new","confirmed","dispatched","completed","cancelled"];
 const OPEN=["new","confirmed"];
 
@@ -409,14 +410,13 @@ function renderParty(){const box=$("#partyCard");if(!box||busy(box))return;box.t
         text:discOf(p.id)>0?discOf(p.id)+"% off MRP \u00b7 change":"Set discount",
         onclick:()=>discountSheet(p,()=>{renderParty();renderCart();renderResults();renderBar();snap()})})
      :(discOf(p.id)>0?el("b",{text:discOf(p.id)+"% off MRP"}):el("span",{class:"chip grey",text:"None set"}))]):null,
-   p.contact_name?el("span",{},[el("i",{text:"Contact"}),el("b",{text:p.contact_name})]):null,
-   p.contact_phone?el("span",{},[el("i",{text:"Phone"}),el("b",{text:p.contact_phone})]):null,
+   el("span",{},[el("i",{text:"Ordered by"}),contactPick(p)]),
    partyLine(p)?el("span",{},[el("i",{text:"City"}),document.createTextNode(partyLine(p))]):null]);
   box.append(el("div",{class:"pad"},[
    el("div",{style:"display:flex;gap:10px;align-items:flex-start"},[
     el("div",{style:"flex:1;min-width:0"},[el("div",{class:"pname",text:p.name}),
      el("div",{class:"psku",text:[p.party_type,p.channel].filter(Boolean).join(" \u00b7 ")||"Party"})]),
-    el("button",{class:"lnk",type:"button",text:"Change",onclick:()=>{ST.partyId=null;renderParty();snap()}})]),
+    el("button",{class:"lnk",type:"button",text:"Change",onclick:()=>{clearParty();renderParty();snap()}})]),
    det]));
   return}
  box.append(el("div",{class:"pad"},[
@@ -429,14 +429,16 @@ function partySheet(){
  const draw=()=>{list.textContent="";
   const q=(ST.pqp||"").trim().toLowerCase();
   let rows=ST.parties.slice();
-  if(q)rows=rows.filter(p=>((p.name||"")+" "+(p.city||"")+" "+(p.state||"")+" "+(p.contact_name||"")+" "+(p.contact_phone||"")).toLowerCase().includes(q));
+  if(q)rows=rows.filter(p=>((p.name||"")+" "+(p.city||"")+" "+(p.state||"")+" "+contactsText(p.id)).toLowerCase().includes(q));
   if(!rows.length){list.append(el("div",{class:"empty",text:q?"Nothing matches that.":"No parties."}));info.textContent="";return}
   const LIM=60;
   for(const p of rows.slice(0,LIM))list.append(el("div",{class:"row",onclick:()=>{ST.partyId=p.id;sheet.remove();renderParty();snap();toast(p.name)}},[
    el("div",{class:"main"},[el("div",{class:"pname",text:p.name}),
     el("div",{class:"psku",text:partyLine(p)||"\u2014"}),
-    el("div",{class:"pmeta"},[p.contact_name?el("span",{class:"chip grey",text:p.contact_name}):null,
-     p.contact_phone?el("span",{class:"chip grey",text:p.contact_phone}):null,
+    el("div",{class:"pmeta"},[
+     contactsOf(p.id).length>1
+      ?el("span",{class:"chip grey",text:contactsOf(p.id).length+" people"})
+      :(contactsOf(p.id)[0]?el("span",{class:"chip grey",text:contactLine(contactsOf(p.id)[0])}):null),
      p.gstin?el("span",{class:"chip ok",text:"GST"}):null])])]));
   info.textContent=rows.length>LIM?("Showing first "+LIM+" of "+rows.length+" \u2014 keep typing."):(rows.length+(rows.length===1?" party":" parties"))};
  const search=el("input",{type:"search",value:ST.pqp||"",autocomplete:"off",placeholder:"Search party, city or contact","aria-label":"Search parties",
@@ -1037,6 +1039,21 @@ function adminDash(host){
  host.append(pc);
  host.append(el("div",{class:"note",text:"Live from the orders as they are placed, dispatched and completed. Salespeople cannot see this page."}))}
 
+function contactsOf(pid){return ST.contacts[pid]||[]}
+function contactsText(pid){return contactsOf(pid).map(c=>(c.name||"")+" "+(c.phone||"")).join(" ")}
+function needsCheck(pid){return contactsOf(pid).some(c=>c.needs_check)}
+function clearParty(){ST.partyId=null;ST.contactId=null;ST.adhoc=null}
+// who is placing this order: the one picked, a one-off typed in, or the only one on file
+function curContact(){const p=curParty();if(!p)return null;
+ if(ST.adhoc)return ST.adhoc;
+ const list=contactsOf(p.id);if(!list.length)return null;
+ const c=list.find(x=>x.id===ST.contactId);
+ if(c)return c;
+ return list.length===1?list[0]:null}
+// with several people on file the salesperson must say which one, so the order never names the wrong person
+function needContact(){const p=curParty();return !!p&&contactsOf(p.id).length>1&&!curContact()}
+function contactLine(c){return c?[c.name,c.phone].filter(Boolean).join(" \u00b7 "):""}
+
 function ownerName(id){const s=ST.staff.find(x=>x.id===id);return s?s.name:""}
 
 async function saveDiscount(partyId,pct){
@@ -1107,6 +1124,64 @@ function adminDiscounts(host){
     el("div",{style:"display:flex;align-items:center;gap:6px"},[inp,el("span",{class:"l",style:"color:var(--mute);font-weight:600",text:"%"})])]))}
   foot.textContent=rows.length>LIM?("Showing the first "+LIM+" of "+rows.length+". Use the filter to narrow it down."):""}
  draw()}
+
+function contactPick(p){
+ const list=contactsOf(p.id);const c=curContact();
+ const open=()=>contactSheet(p,()=>{renderParty();snap()});
+ if(c)return el("button",{class:"lnk",style:"padding:0 4px;text-align:left",type:"button",
+   text:contactLine(c)+(list.length>1||ST.adhoc?" \u00b7 change":""),onclick:open});
+ if(list.length>1)return el("button",{class:"btn tiny",type:"button",text:"Choose person \u2192",onclick:open});
+ return el("button",{class:"lnk",style:"padding:0 4px;text-align:left",type:"button",text:"Add a name",onclick:open})}
+
+function contactSheet(p,after){
+ const list=contactsOf(p.id);
+ const panel=el("div",{class:"panel"},[el("h3",{text:"Who placed this order?"}),
+  el("div",{class:"note",style:"padding:0 2px 12px",text:p.name})]);
+ const cur=curContact();
+ const card=el("div",{class:"card",style:"margin-bottom:12px"});
+ if(!list.length)card.append(el("div",{class:"empty",text:"No one on file for this party yet."}));
+ for(const c of list){
+  const on=!ST.adhoc&&cur&&cur.id===c.id;
+  card.append(el("div",{class:"row",onclick:()=>{ST.contactId=c.id;ST.adhoc=null;sheet.remove();if(after)after()}},[
+   el("div",{class:"main"},[el("div",{class:"pname",text:c.name||"(no name)"}),
+    el("div",{class:"psku",text:c.phone||"No number on file"})]),
+   on?el("span",{class:"chip ok",text:"Chosen"}):null]))}
+ if(list.length)panel.append(card);
+
+ // someone not on the list: recorded on this order only, the party master is untouched
+ const nm=el("input",{placeholder:"Name",value:ST.adhoc?ST.adhoc.name||"":"",
+  style:"width:100%;background:var(--surface);border:1.5px solid var(--line);border-radius:10px;padding:11px 12px;outline:0;font-size:15px"});
+ const ph=el("input",{placeholder:"Phone",inputmode:"tel",value:ST.adhoc?ST.adhoc.phone||"":"",
+  style:"width:100%;background:var(--surface);border:1.5px solid var(--line);border-radius:10px;padding:11px 12px;outline:0;font-size:15px"});
+ const keep=el("input",{type:"checkbox"});
+ const body=el("div",{class:"hide"},[
+  el("div",{class:"field"},[el("label",{text:"Name"}),nm]),
+  el("div",{class:"field"},[el("label",{text:"Phone"}),ph]),
+  canSetDiscount()?el("label",{style:"display:flex;gap:8px;align-items:center;font-size:13px;padding:2px 2px 10px"},
+    [keep,document.createTextNode("Also add this person to "+p.name)]):null,
+  el("button",{class:"btn",type:"button",text:"Use this person",onclick:async()=>{
+   const n=(nm.value||"").trim(),f=(ph.value||"").trim();
+   if(!n&&!f){toast("Type a name or a number");return}
+   if(canSetDiscount()&&keep.checked){
+    const ok=await addContact(p.id,n,f);
+    sheet.remove();if(ok){ST.adhoc=null;ST.contactId=null;await loadAll();
+     const added=contactsOf(p.id).find(x=>x.name===n&&x.phone===f);if(added)ST.contactId=added.id;
+     toast(n+" added to "+p.name)}
+    if(after)after();return}
+   ST.adhoc={id:null,name:n,phone:f};ST.contactId=null;sheet.remove();if(after)after()}})]);
+ const more=el("button",{class:"btn ghost",type:"button",text:list.length?"Someone else\u2026":"Add a name",
+  onclick:()=>{more.classList.add("hide");body.classList.remove("hide");setTimeout(()=>{try{nm.focus()}catch(e){}},50)}});
+ panel.append(more,body);
+ if(ST.adhoc){more.classList.add("hide");body.classList.remove("hide")}
+ panel.append(el("button",{class:"btn ghost",type:"button",text:"Cancel",style:"margin-top:8px",onclick:()=>sheet.remove()}));
+ const sheet=el("div",{class:"sheet",onclick:e=>{if(e.target===sheet)sheet.remove()}},[panel]);
+ document.body.append(sheet)}
+
+async function addContact(partyId,name,phone){
+ try{const a=await sb.from("party_contacts").insert({party_id:partyId,name:name,phone:phone,
+   sort_order:contactsOf(partyId).length,needs_check:false});
+  if(a.error)throw a.error;return true}
+ catch(e){toast(errMsg(e));return false}}
 
 function discountSheet(p,after){
  const cur=discOf(p.id);
@@ -1191,7 +1266,8 @@ function adminParties(host){
  function drawP(){card.textContent="";
   const q=(ST.pqp||"").trim().toLowerCase();
   let rows=ST.parties.slice().sort((a,b)=>(a.name||"").localeCompare(b.name||""));
-  if(q)rows=rows.filter(p=>((p.name||"")+" "+(p.city||"")+" "+(p.state||"")+" "+(p.contact_name||"")+" "+(p.gstin||"")+" "+(p.owner_name||"")).toLowerCase().includes(q));
+  if(q==="check")rows=rows.filter(p=>needsCheck(p.id));
+  else if(q)rows=rows.filter(p=>((p.name||"")+" "+(p.city||"")+" "+(p.state||"")+" "+contactsText(p.id)+" "+(p.gstin||"")+" "+(p.owner_name||"")).toLowerCase().includes(q));
   sect.textContent="Parties \u2014 "+rows.length+" of "+ST.parties.length;
   if(!rows.length){card.append(el("div",{class:"empty",text:ST.parties.length?"Nothing matches that filter.":"No parties yet."}));foot.textContent="";return}
   const LIM=60;
@@ -1201,14 +1277,37 @@ function adminParties(host){
     el("div",{class:"sgrid"},[
      el("span",{},[el("i",{text:"Owner "}),el("b",{text:ownerName(p.owner_id)||p.owner_name||"Unassigned"})]),
      p.gstin?el("span",{},[el("i",{text:"GST "}),el("b",{text:p.gstin})]):el("span",{class:"chip low",text:"No GST"}),
+     el("span",{},[el("i",{text:"People "}),el("b",{text:String(contactsOf(p.id).length)})]),
+     needsCheck(p.id)?el("span",{class:"chip low",text:"Names need splitting"}):null,
      p.active===false?el("span",{class:"chip grey",text:"Hidden"}):null])]),
    canEdit()?el("button",{class:"icobtn",type:"button",text:"\u270e","aria-label":"Edit "+p.name,onclick:()=>partyEdit(p)}):null]));
   foot.textContent=rows.length>LIM?("Showing the first "+LIM+" of "+rows.length+". Use the filter to narrow it down."):""}
  drawP();
  host.append(el("button",{class:"btn ghost",type:"button",text:"Export parties (CSV)",style:"margin-top:14px",onclick:exportParties}));
- host.append(el("div",{class:"note",text:"A salesperson sees only the parties they own. You and anyone senior see every party."}))}
+ host.append(el("div",{class:"note",text:"A salesperson sees only the parties they own. You and anyone senior see every party. Type check in the filter to list the parties whose names and numbers still need splitting."}))}
 
 function partyEdit(p){const isNew=!p;const f={};
+ // one row per person at this shop, so an order can name whoever actually placed it
+ const rows=[];
+ const peopleList=el("div");
+ const peopleBox=el("div",{class:"field"},[
+  el("label",{text:"People at this party"}),peopleList,
+  el("button",{class:"btn ghost tiny",type:"button",text:"+ Add another person",style:"margin-top:2px",
+   onclick:()=>{addRow({id:null,name:"",phone:""});const r=rows[rows.length-1];try{r.nm.focus()}catch(e){}}})]);
+ function addRow(c){
+  const nm=el("input",{value:c.name||"",placeholder:"Name",autocomplete:"off",
+   style:"width:100%;background:var(--surface);border:1.5px solid var(--line);border-radius:10px;padding:10px 11px;outline:0;font-size:15px"});
+  const ph=el("input",{value:c.phone||"",placeholder:"Phone",inputmode:"tel",autocomplete:"off",
+   style:"width:100%;background:var(--surface);border:1.5px solid var(--line);border-radius:10px;padding:10px 11px;outline:0;font-size:15px"});
+  const rec={id:c.id,nm:nm,ph:ph,el:null};
+  const del=el("button",{class:"lnk",type:"button",text:"\u00d7",style:"font-size:20px;padding:0 6px",
+   onclick:()=>{rec.el.remove();const i=rows.indexOf(rec);if(i>=0)rows.splice(i,1)}});
+  rec.el=el("div",{style:"display:flex;gap:7px;align-items:center;margin-bottom:7px"},
+   [el("div",{style:"flex:3;min-width:0"},[nm]),el("div",{style:"flex:2;min-width:0"},[ph]),del]);
+  if(c.needs_check)rec.el.append(el("span",{class:"chip low",text:"check"}));
+  rows.push(rec);peopleList.append(rec.el)}
+ for(const c of (p?contactsOf(p.id):[]))addRow(c);
+ if(!rows.length)addRow({id:null,name:p?p.contact_name||"":"",phone:p?p.contact_phone||"":""});
  const mk=(id,label,attrs)=>{const i=el("input",Object.assign({id:"p_"+id,autocomplete:"off"},attrs||{}));f[id]=i;
   return el("div",{class:"field"},[el("label",{for:"p_"+id,text:label}),i])};
  const owner=el("select",{style:"width:100%;background:var(--surface);border:1.5px solid var(--line);border-radius:10px;padding:11px 12px;outline:0;font-size:15px"});
@@ -1221,8 +1320,7 @@ function partyEdit(p){const isNew=!p;const f={};
   mk("name","Party name",{value:p?p.name||"":"",placeholder:"e.g. Sharma Traders"}),
   mk("address","Address",{value:p?p.address||"":"",placeholder:"Shop address"}),
   mk("gstin","GST number",{value:p?p.gstin||"":"",placeholder:"15-character GSTIN"}),
-  el("div",{class:"two"},[mk("contact_name","Point of contact",{value:p?p.contact_name||"":"",placeholder:"Name"}),
-   mk("contact_phone","Contact number",{value:p?p.contact_phone||"":"",inputmode:"tel",placeholder:"10-digit"})]),
+  peopleBox,
   el("div",{class:"two"},[mk("city","City",{value:p?p.city||"":""}),mk("state","State",{value:p?p.state||"":""})]),
   el("div",{class:"two"},[mk("channel","Channel",{value:p?p.channel||"":"",placeholder:"Retail / Horeca"}),
    mk("party_type","Type",{value:p?p.party_type||"":"",placeholder:"Dealer / Distributor"})]),
@@ -1232,23 +1330,42 @@ function partyEdit(p){const isNew=!p;const f={};
    const name=(f.name.value||"").trim();
    if(!name){toast("Party name is required");f.name.focus();return}
    const rec={name:name,address:(f.address.value||"").trim(),gstin:(f.gstin.value||"").trim().toUpperCase(),
-    contact_name:(f.contact_name.value||"").trim(),contact_phone:(f.contact_phone.value||"").trim(),
+    contact_name:((rows[0]&&rows[0].nm.value)||"").trim(),contact_phone:((rows[0]&&rows[0].ph.value)||"").trim(),
     city:(f.city.value||"").trim(),state:(f.state.value||"").trim(),
     channel:(f.channel.value||"").trim(),party_type:(f.party_type.value||"").trim(),
     owner_id:owner.value||null,owner_name:owner.value?ownerName(owner.value):"",
     active:act.checked,updated_at:new Date().toISOString()};
    if(!isNew)rec.id=p.id;
-   if(await saveParty(rec,isNew)){sheet.remove();toast("Saved "+name)}}}),
+   const people=rows.map(r=>({id:r.id,name:(r.nm.value||"").trim(),phone:(r.ph.value||"").trim()}));
+   if(await saveParty(rec,isNew,people)){sheet.remove();toast("Saved "+name)}}}),
   el("button",{class:"btn ghost",type:"button",text:"Cancel",style:"margin-top:8px",onclick:()=>sheet.remove()}),
   isNew?null:el("button",{class:"btn danger",type:"button",text:"Delete party",style:"margin-top:8px",onclick:async()=>{
    if(await delParty(p.id)){sheet.remove();toast("Deleted "+p.name)}}})]);
  const sheet=el("div",{class:"sheet",onclick:e=>{if(e.target===sheet)sheet.remove()}},[panel]);
  document.body.append(sheet);f.name.focus()}
 
-async function saveParty(rec,isNew){
- try{const a=isNew?await sb.from("parties").insert(rec):await sb.from("parties").update(rec).eq("id",rec.id);
-  if(a.error)throw a.error;await loadAll();return true}
+async function saveParty(rec,isNew,people){
+ try{const a=isNew?await sb.from("parties").insert(rec).select().single()
+                 :await sb.from("parties").update(rec).eq("id",rec.id).select().single();
+  if(a.error)throw a.error;
+  const pid=(a.data&&a.data.id)||rec.id;
+  if(people)await savePeople(pid,people);
+  await loadAll();return true}
  catch(e){toast(errMsg(e));return false}}
+
+// rows the user left in the editor win: anything removed there is switched off, not deleted,
+// so an order placed against that person keeps reading correctly
+async function savePeople(partyId,people){
+ const was=contactsOf(partyId);
+ const keep=[],add=[];
+ people.forEach((r,i)=>{if(!r.name&&!r.phone)return;
+  if(r.id)keep.push({id:r.id,party_id:partyId,name:r.name,phone:r.phone,sort_order:i,active:true,needs_check:false});
+  else add.push({party_id:partyId,name:r.name,phone:r.phone,sort_order:i,needs_check:false})});
+ const live=keep.map(r=>r.id);
+ const gone=was.filter(c=>live.indexOf(c.id)<0).map(c=>c.id);
+ if(keep.length){const a=await sb.from("party_contacts").upsert(keep,{onConflict:"id"});if(a.error)throw a.error}
+ if(add.length){const a=await sb.from("party_contacts").insert(add);if(a.error)throw a.error}
+ if(gone.length){const a=await sb.from("party_contacts").update({active:false}).in("id",gone);if(a.error)throw a.error}}
 async function delParty(id){
  try{const a=await sb.from("parties").delete().eq("id",id);if(a.error)throw a.error;await loadAll();return true}
  catch(e){toast(errMsg(e));return false}}
@@ -1368,19 +1485,21 @@ const mapOrder=r=>Object.assign({},r,{salespersonId:r.salesperson_id,stockApplie
 async function loadAll(){
  if(!sb||!ST.meId)return;
  try{
-  const [p,o,st,se,pt]=await Promise.all([
+  const [p,o,st,se,pt,pc]=await Promise.all([
    sb.from("products").select("*"),
    sb.from("orders").select("*").order("created_at",{ascending:false}).limit(400),
    sb.from("staff").select("*").order("sort_order"),
    sb.from("settings").select("*").eq("id",1).maybeSingle(),
-   sb.from("parties").select("*").order("name")]);
+   sb.from("parties").select("*").order("name"),
+   sb.from("party_contacts").select("*").eq("active",true).order("sort_order")]);
   if(p.error)throw p.error;
   ST.products=p.data||[];ST.loaded.p=true;
   ST.orders=(o.data||[]).map(mapOrder);ST.loaded.o=true;
   ST.staff=st.data||[];ST.loaded.s=true;
   ST.config=se.data||null;
   ST.parties=pt.data||[];ST.loaded.pt=true;
-  if(ST.partyId&&!ST.parties.some(x=>x.id===ST.partyId))ST.partyId=null;
+  ST.contacts={};for(const c of (pc.data||[])){(ST.contacts[c.party_id]=ST.contacts[c.party_id]||[]).push(c)}
+  if(ST.partyId&&!ST.parties.some(x=>x.id===ST.partyId))clearParty();
   if(isSenior()){
    const pr=await sb.from("party_rates").select("party_id,discount_pct");
    ST.partyRates={};for(const r of (pr.data||[]))ST.partyRates[r.party_id]=Number(r.discount_pct)||0;
@@ -1421,6 +1540,8 @@ async function placeOrder(){
  if(!ST.cart.length)return;
  const pt=curParty();
  if(!pt){toast("Choose the party first");show("vCart");return}
+ if(needContact()){toast("Choose who placed this order");show("vCart");renderParty();return}
+ const ct=curContact();
  const alloc=allocated();
  for(const l of ST.cart){const p=ST.products.find(x=>x.sku===l.sku);
   if(!p||p.active===false){toast(l.sku+" is no longer on sale");return}
@@ -1431,13 +1552,13 @@ async function placeOrder(){
  catch(e){toast(errMsg(e));btn0.disabled=false;btn0.textContent="Place order";return}
  if(!id){toast("Could not get an order number");btn0.disabled=false;btn0.textContent="Place order";return}
  const order={id:id,items:ST.cart.map(l=>({sku:l.sku,name:l.name,qty:l.qty,price:l.price,unit:l.unit})),
-  total:cartTotal(),customer:pt.name,phone:pt.contact_phone||"",city:pt.city||"",
-  party_id:pt.id,party_gstin:pt.gstin||"",party_address:pt.address||"",party_contact:pt.contact_name||"",
+  total:cartTotal(),customer:pt.name,phone:(ct&&ct.phone)||"",city:pt.city||"",
+  party_id:pt.id,party_gstin:pt.gstin||"",party_address:pt.address||"",party_contact:(ct&&ct.name)||"",
   note:($("#cNote").value||"").trim(),salesperson:ST.me,salesperson_id:ST.meId,region:myRegion(),
   status:"new",stock_applied:false};
  const btn=btn0;btn.textContent="Placing…";
  try{const a=await sb.from("orders").insert(order);if(a.error)throw a.error;
-  ST.cart=[];ST.partyId=null;$("#cNote").value="";
+  ST.cart=[];clearParty();$("#cNote").value="";
   notify(id,"placed");await loadAll();toast("Order "+id+" placed");show("vOrders");snap()}
  catch(e){toast(errMsg(e))}
  finally{btn.disabled=false;btn.textContent="Place order"}}
@@ -1473,7 +1594,9 @@ function exportOrders(){const rows=[["Order ID","Date","Salesperson","Territory"
   rows.push([o.id,o.createdAt,o.salesperson,o.region||"",o.customer,o.party_gstin||"",o.party_address||"",o.party_contact||"",o.phone,o.city,o.status,it.sku,it.name,it.qty,it.unit,it.price,(Number(it.qty)||0)*(Number(it.price)||0),o.note]);
  saveFile("orders.csv",csv(rows))}
 function exportParties(){const rows=[["Party","Address","GST","Point of contact","Contact number","City","State","Channel","Type","Belongs to","Active"]];
- for(const p of ST.parties)rows.push([p.name,p.address,p.gstin,p.contact_name,p.contact_phone,p.city,p.state,p.channel,p.party_type,ownerName(p.owner_id)||p.owner_name||"",p.active===false?"no":"yes"]);
+ for(const p of ST.parties){const cs=contactsOf(p.id);
+  if(!cs.length)rows.push([p.name,p.address,p.gstin,"","",p.city,p.state,p.channel,p.party_type,ownerName(p.owner_id)||p.owner_name||"",p.active===false?"no":"yes"]);
+  for(const c of cs)rows.push([p.name,p.address,p.gstin,c.name,c.phone,p.city,p.state,p.channel,p.party_type,ownerName(p.owner_id)||p.owner_name||"",p.active===false?"no":"yes"]);}
  saveFile("parties.csv",csv(rows))}
 function exportStock(){const alloc=allocated();
  const rows=[["SKU","Product","Collection","Price","Unit","Real stock","Shown to sales","On open orders","Available now","Visible"]];

@@ -283,7 +283,7 @@ h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
 "use strict";
 const ST={products:[],orders:[],vault:{},vault2:{},config:null,cart:[],qty:{},view:"vOrder",isAdmin:false,atab:"dash",ordFilter:"all",coll:"",pq:"",pqp:"",pqd:"",rateParty:null,partyRates:{},prodRates:{},pqc:"",orderRates:{},teamSpan:"month",parties:[],partyId:null,contacts:{},contactId:null,adhoc:null,staff:[],me:"",meId:"",meRole:"",gate:true,gateStep:"list",db:null,dl:null,loaded:{p:false,o:false,s:false,pt:false},editSku:null};
 const DEF={company:"Vola Order Desk",currency:"INR",locale:"en-IN",low:5,capPct:20,capMax:50};
-const BUILD="2026-12-24.11";
+const BUILD="2026-12-24.12";
 const STATUS=["new","confirmed","dispatched","completed","cancelled"];
 const OPEN=["new","confirmed"];
 
@@ -618,7 +618,8 @@ async function setWarehouse(o,w){
 function pushToSheet(id){
  try{const p=sb.functions.invoke("stock_push",{body:{order_id:id}});
   if(p&&p.then)p.then(r=>{const d=r&&r.data;
-   if(d&&d.error)toast("Dispatched, but the sheet was not updated: "+d.error)}).catch(function(){})}
+   if(d&&d.error)toast("Dispatched, but the sheet was not updated: "+d.error);
+   if(r&&r.error)fnError(r.error).then(m=>toast("Dispatched, but the sheet was not updated: "+m))}).catch(function(){})}
  catch(e){}}
 
 async function dispatchOrder(o){
@@ -712,7 +713,7 @@ function adminProducts(host){const alloc=allocated();
      rb.disabled=true;rb.textContent="Reading the sheet\u2026";
      try{const r=await sb.functions.invoke("stock_sync",{body:{}});
       const d=r&&r.data;
-      if(r&&r.error)throw r.error;
+      if(r&&r.error){toast(await fnError(r.error));rb.disabled=false;rb.textContent="\u27f3  Refresh stock from Google Sheet";return}
       if(d&&d.error)throw new Error(d.error);
       await loadAll();
       toast((d&&d.updated!=null?d.updated:0)+" SKUs updated"+(d&&d.unknown_count?"  \u00b7  "+d.unknown_count+" not in the catalogue":""));
@@ -1795,9 +1796,13 @@ function adminSettings(host){const c=cfg();const f={};
  const wUrl=el("input",{id:"g_wurl",autocomplete:"off",placeholder:"https://script.google.com/macros/s/\u2026/exec"});
  const wTok=el("input",{id:"g_wtok",autocomplete:"off",placeholder:"The word you put in the script"});
  const wState=el("div",{class:"note",style:"padding:8px 2px 0",text:"Checking\u2026"});
- sb.rpc("private_config_set",{p_key:"sheet_write_url"}).then(r=>{
-  wState.textContent=r&&r.data?"A script address is saved. Type a new one only to replace it."
-                              :"No script address saved yet, so dispatches are not reaching the sheet."}).catch(()=>{wState.textContent=""});
+ const wShow=()=>Promise.all([sb.rpc("private_config_set",{p_key:"sheet_write_url"}),
+                             sb.rpc("private_config_set",{p_key:"sheet_write_token"})]).then(a=>{
+  const u=a[0]&&a[0].data,t=a[1]&&a[1].data;
+  wState.textContent=(u?"Script address: saved.":"Script address: not saved.")+"  "+
+                     (t?"Shared word: saved.":"Shared word: not saved.")+
+                     (u&&t?"  Type over either one to replace it.":"  Both are needed.")});
+ wShow().catch(()=>{wState.textContent=""});
  const wCard=el("div",{class:"card pad"},[
   el("div",{class:"field"},[el("label",{for:"g_wurl",text:"Sheet script address"}),wUrl]),
   el("div",{class:"field"},[el("label",{for:"g_wtok",text:"Shared word"}),wTok]),
@@ -1807,7 +1812,7 @@ function adminSettings(host){const c=cfg();const f={};
    try{
     if(u){const a=await sb.rpc("set_private_config",{p_key:"sheet_write_url",p_value:u});if(a.error)throw a.error}
     if(t){const b=await sb.rpc("set_private_config",{p_key:"sheet_write_token",p_value:t});if(b.error)throw b.error}
-    wUrl.value="";wTok.value="";wState.textContent="A script address is saved. Type a new one only to replace it.";
+    wUrl.value="";wTok.value="";await wShow();
     toast("Saved")}catch(e){toast(errMsg(e))}}}),
   wState,
   el("div",{class:"note",style:"padding:6px 2px 0",
@@ -1832,6 +1837,12 @@ const SUPABASE_ANON_KEY = "sb_publishable_pReidq_Ri2HU-pueqm2rbA_7kJepMzt";
 let sb = null;
 
 function banner(msg){const b=$("#banner");if(!msg){b.classList.add("hide");return}b.textContent=msg;b.classList.remove("hide")}
+async function fnError(e){
+ try{if(e&&e.context&&typeof e.context.json==="function"){
+  const j=await e.context.clone().json();if(j&&j.error)return String(j.error)}}catch(x){}
+ try{if(e&&e.context&&typeof e.context.text==="function"){
+  const t=await e.context.text();if(t)return String(t).slice(0,240)}}catch(x){}
+ return errMsg(e)}
 function errMsg(e){const m=String((e&&(e.message||e.error_description||e.code))||e||"");
  if(/row-level security|permission|denied|not authorized/i.test(m))return "Not allowed — your login can't change this.";
  if(/duplicate key/i.test(m))return "That SKU already exists.";

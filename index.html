@@ -281,9 +281,9 @@ h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
 
 <script>
 "use strict";
-const ST={products:[],orders:[],vault:{},config:null,cart:[],qty:{},view:"vOrder",isAdmin:false,atab:"dash",ordFilter:"all",coll:"",pq:"",pqp:"",pqd:"",rateParty:null,partyRates:{},prodRates:{},pqc:"",orderRates:{},teamSpan:"month",parties:[],partyId:null,contacts:{},contactId:null,adhoc:null,staff:[],me:"",meId:"",meRole:"",gate:true,gateStep:"list",db:null,dl:null,loaded:{p:false,o:false,s:false,pt:false},editSku:null};
+const ST={products:[],orders:[],vault:{},vault2:{},config:null,cart:[],qty:{},view:"vOrder",isAdmin:false,atab:"dash",ordFilter:"all",coll:"",pq:"",pqp:"",pqd:"",rateParty:null,partyRates:{},prodRates:{},pqc:"",orderRates:{},teamSpan:"month",parties:[],partyId:null,contacts:{},contactId:null,adhoc:null,staff:[],me:"",meId:"",meRole:"",gate:true,gateStep:"list",db:null,dl:null,loaded:{p:false,o:false,s:false,pt:false},editSku:null};
 const DEF={company:"Vola Order Desk",currency:"INR",locale:"en-IN",low:5,capPct:20,capMax:50};
-const BUILD="2026-12-24.8";
+const BUILD="2026-12-24.10";
 const STATUS=["new","confirmed","dispatched","completed","cancelled"];
 const OPEN=["new","confirmed"];
 
@@ -461,6 +461,23 @@ function renderTotals(){const t=$("#cartTotals");if(!t)return;t.textContent="";
 
 function isSenior(){return ["senior","admin","owner","support"].indexOf(ST.meRole)>=0}
 function canDispatch(){return ST.meRole==="admin"||ST.meRole==="support"}
+const WH={bhiwandi:"Bhiwandi",goregaon:"Goregaon"};
+function whHave(sku,w){const v=ST.vault2[sku];if(!v)return 0;return w==="goregaon"?v.g:v.b}
+// the one holding enough of every line; if both can, the one with more room to spare
+function whAdvice(o){
+ const items=(o.items||[]).filter(it=>(Number(it.qty)||0)>0);
+ if(!items.length)return {pick:null,both:false,split:true};
+ const depth=w=>items.reduce((m,it)=>Math.min(m,whHave(it.sku,w)/(Number(it.qty)||1)),Infinity);
+ const db=depth("bhiwandi"),dg=depth("goregaon");
+ const okb=db>=1,okg=dg>=1;
+ if(okb&&okg)return {pick:db>=dg?"bhiwandi":"goregaon",both:true};
+ if(okb)return {pick:"bhiwandi",both:false};
+ if(okg)return {pick:"goregaon",both:false};
+ return {pick:null,both:false,split:true,
+  short:items.filter(it=>whHave(it.sku,"bhiwandi")<(Number(it.qty)||0)&&whHave(it.sku,"goregaon")<(Number(it.qty)||0))}}
+function canPickWarehouse(o){
+ return ["senior","support","admin"].indexOf(ST.meRole)>=0&&["new","confirmed"].indexOf(o.status)>=0}
+
 function canSeeAnalysis(){return ["owner","senior","admin"].indexOf(ST.meRole)>=0}
 function canSetStock(){return ST.meRole==="admin"||ST.meRole==="senior"}
 function canSetDiscount(){return ST.meRole==="admin"||ST.meRole==="senior"}
@@ -544,8 +561,23 @@ function orderRow(o){const items=el("div",{class:"items"},
   text:"Trimmed by "+(ownerName(o.edited_by)||"Rakhi Ma'am")+"  \u00b7  was "+money(o.original_total)+"  \u00b7  "+fmtDate(o.edited_at)}):null;
  const stamp=o.approved_at?el("div",{class:"note",style:"padding:4px 0 0",
   text:"Approved by "+(ownerName(o.approved_by)||"the office")+"  \u00b7  "+fmtDate(o.approved_at)}):null;
+ let whBox=null;
+ if(canPickWarehouse(o)){
+  const a=whAdvice(o);
+  const row=el("div",{class:"statrow",style:"padding-top:6px"});
+  for(const w of ["bhiwandi","goregaon"]){
+   const on=(o.warehouse||"")===w;
+   row.append(el("button",{class:on?"goahead":"",type:"button",
+    text:WH[w]+(a.pick===w&&!on?"  \u2713":""),
+    onclick:()=>setWarehouse(o,w)}))}
+  const line=a.split
+   ?("Neither warehouse holds the whole order"+(a.short&&a.short.length?" \u2014 short on "+a.short.map(x=>x.sku).join(", "):"")+". Split it or restock.")
+   :(a.both?"Both can send it. "+WH[a.pick]+" has the most to spare."
+           :"Only "+WH[a.pick]+" holds enough of every line.");
+  whBox=el("div",{},[el("div",{class:"note",style:"padding:6px 0 0",
+   text:(o.warehouse?"Dispatching from "+WH[o.warehouse]+".  ":"Dispatch from \u2014 not chosen yet.  ")+line}),row])}
  const kids=[el("div",{class:"hd"},[el("span",{class:"id",text:o.id}),statusChip(o.status),el("span",{class:"amt",text:money(o.total)})]),
-  el("div",{class:"cust",text:o.customer||"(no customer name)"}),items,foot,netline,edline,stamp];
+  el("div",{class:"cust",text:o.customer||"(no customer name)"}),items,foot,netline,edline,stamp,whBox];
  const bar=el("div",{class:"statrow"});let any=false;
  if(canEditItems(o)){
   bar.append(el("button",{type:"button",text:"Edit items",onclick:()=>editItemsSheet(o)}));any=true}
@@ -577,9 +609,23 @@ function notify(orderId,event){
  try{const p=sb.functions.invoke("notify",{body:{order_id:orderId,event:event}});
   if(p&&p.catch)p.catch(function(){})}catch(e){}}
 
+async function setWarehouse(o,w){
+ try{const a=await sb.from("orders").update({warehouse:w}).eq("id",o.id);
+  if(a.error)throw a.error;await loadAll();toast(o.id+" will go from "+WH[w])}
+ catch(e){toast(errMsg(e))}}
+
+// the sheet holds the real figure, so a dispatch is sent on to it
+function pushToSheet(id){
+ try{const p=sb.functions.invoke("stock_push",{body:{order_id:id}});
+  if(p&&p.then)p.then(r=>{const d=r&&r.data;
+   if(d&&d.error)toast("Dispatched, but the sheet was not updated: "+d.error)}).catch(function(){})}
+ catch(e){}}
+
 async function dispatchOrder(o){
+ if(!o.warehouse){toast("Choose Bhiwandi or Goregaon first");return}
  try{const a=await sb.from("orders").update({status:"dispatched",dispatched_by:ST.meId,dispatched_at:new Date().toISOString()}).eq("id",o.id);
-  if(a.error)throw a.error;notify(o.id,"dispatched");await loadAll();toast(o.id+" dispatched")}
+  if(a.error)throw a.error;notify(o.id,"dispatched");pushToSheet(o.id);await loadAll();
+  toast(o.id+" dispatched from "+WH[o.warehouse])}
  catch(e){toast(errMsg(e))}}
 async function completeOrder(o){
  try{const a=await sb.from("orders").update({status:"completed",completed_by:ST.meId,completed_at:new Date().toISOString()}).eq("id",o.id);
@@ -725,7 +771,9 @@ function adminProductRow(p,alloc){const real=ST.vault[p.sku]==null?null:Number(S
   return el("div",{class:"prow"},[
    el("div",{class:"main"},[el("div",{class:"pname",text:p.name||p.sku}),el("div",{class:"psku",text:p.sku+" \u00b7 "+(p.price?money(p.price):"no price")}),
     el("div",{class:"sgrid"},[
-     el("span",{},[el("i",{text:"Real "}),el("b",{class:"num",text:real==null?"—":String(real)})]),
+     el("span",{},[el("i",{text:"Real "}),el("b",{class:"num",text:real==null?"\u2014":String(real)})]),
+     ST.vault2[p.sku]?el("span",{},[el("i",{text:"Bhiwandi "}),el("b",{class:"num",text:String(ST.vault2[p.sku].b)})]):null,
+     ST.vault2[p.sku]?el("span",{},[el("i",{text:"Goregaon "}),el("b",{class:"num",text:String(ST.vault2[p.sku].g)})]):null,
      el("span",{},[el("i",{text:"Shown "}),el("b",{class:"num",text:String(Number(p.sellable)||0)})]),
      el("span",{},[el("i",{text:"On order "}),el("b",{class:"num",text:String((alloc||{})[p.sku]||0)})]),
      p.active===false?el("span",{class:"chip grey",text:"Hidden"}):null])]),
@@ -1742,6 +1790,29 @@ function adminSettings(host){const c=cfg();const f={};
   cc.stock_synced_at?el("div",{class:"note",style:"padding:8px 2px 0",
    text:"Last refreshed "+fmtDate(cc.stock_synced_at)+(cc.stock_synced_note?"  \u00b7  "+cc.stock_synced_note:"")}):null]);
  host.append(el("div",{class:"sect",text:"Stock from Google Sheets"}),sheetCard);
+
+ // the address the app posts dispatches to. Saved where no staff login can read it back.
+ const wUrl=el("input",{id:"g_wurl",autocomplete:"off",placeholder:"https://script.google.com/macros/s/\u2026/exec"});
+ const wTok=el("input",{id:"g_wtok",autocomplete:"off",placeholder:"The word you put in the script"});
+ const wState=el("div",{class:"note",style:"padding:8px 2px 0",text:"Checking\u2026"});
+ sb.rpc("private_config_set",{p_key:"sheet_write_url"}).then(r=>{
+  wState.textContent=r&&r.data?"A script address is saved. Type a new one only to replace it."
+                              :"No script address saved yet, so dispatches are not reaching the sheet."}).catch(()=>{wState.textContent=""});
+ const wCard=el("div",{class:"card pad"},[
+  el("div",{class:"field"},[el("label",{for:"g_wurl",text:"Sheet script address"}),wUrl]),
+  el("div",{class:"field"},[el("label",{for:"g_wtok",text:"Shared word"}),wTok]),
+  el("button",{class:"btn",type:"button",text:"Save script details",onclick:async()=>{
+   const u=(wUrl.value||"").trim(),t=(wTok.value||"").trim();
+   if(!u&&!t){toast("Nothing to save");return}
+   try{
+    if(u){const a=await sb.rpc("set_private_config",{p_key:"sheet_write_url",p_value:u});if(a.error)throw a.error}
+    if(t){const b=await sb.rpc("set_private_config",{p_key:"sheet_write_token",p_value:t});if(b.error)throw b.error}
+    wUrl.value="";wTok.value="";wState.textContent="A script address is saved. Type a new one only to replace it.";
+    toast("Saved")}catch(e){toast(errMsg(e))}}}),
+  wState,
+  el("div",{class:"note",style:"padding:6px 2px 0",
+   text:"Once this is set, every dispatch subtracts itself from the right warehouse column in your sheet. Nobody can read these two back out of the app, not even this page."})]);
+ host.append(el("div",{class:"sect",text:"Writing dispatches back to the sheet"}),wCard);
  host.append(el("button",{class:"btn ghost",type:"button",text:"Sign out of this phone",style:"margin-top:14px",onclick:()=>{confirmSignOut()}}));
  host.append(el("div",{class:"note",style:"font-variant-numeric:tabular-nums",text:"App version "+BUILD+". If a change I made is not showing, reload the page once."}));
  host.append(el("div",{class:"note",text:"Real stock figures live in a table only the office login can read. The sales team's logins cannot reach them, even through the browser."}))}
@@ -1794,7 +1865,10 @@ async function loadAll(){
    const cr=await sb.from("product_rates").select("sku,net_rate");
    ST.prodRates={};for(const r of (cr.data||[]))ST.prodRates[r.sku]=Number(r.net_rate);
    const v=await sb.from("stock_private").select("*");
-   const m={};(v.data||[]).forEach(r=>m[r.sku]=r.real_qty);ST.vault=m}
+   const m={},m2={};
+   (v.data||[]).forEach(r=>{m[r.sku]=r.real_qty;
+    m2[r.sku]={b:Number(r.qty_bhiwandi)||0,g:Number(r.qty_goregaon)||0}});
+   ST.vault=m;ST.vault2=m2}
   try{const nr=await sb.rpc("order_nets");
    ST.orderRates={};
    for(const r of (nr.data||[]))ST.orderRates[r.order_id]=
@@ -1962,7 +2036,7 @@ async function afterSignIn(user){
 async function signOut(){
  try{await sb.auth.signOut()}catch(e){}
  ST.meId="";ST.me="";ST.meRole="";ST.isAdmin=false;ST.cart=[];
- ST.products=[];ST.orders=[];ST.staff=[];ST.vault={};ST.parties=[];ST.partyId=null;ST.partyRates={};ST.prodRates={};ST.orderRates={};
+ ST.products=[];ST.orders=[];ST.staff=[];ST.vault={};ST.vault2={};ST.parties=[];ST.partyId=null;ST.partyRates={};ST.prodRates={};ST.orderRates={};
  ST.loaded={p:false,o:false,s:false,pt:false};
  openGate();render();snap()}
 

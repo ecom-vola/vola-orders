@@ -283,7 +283,7 @@ h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
 "use strict";
 const ST={products:[],orders:[],vault:{},vault2:{},config:null,cart:[],qty:{},view:"vOrder",isAdmin:false,atab:"dash",ordFilter:"all",coll:"",pq:"",pqp:"",pqd:"",rateParty:null,partyRates:{},prodRates:{},pqc:"",orderRates:{},teamSpan:"month",parties:[],partyId:null,contacts:{},contactId:null,adhoc:null,staff:[],me:"",meId:"",meRole:"",gate:true,gateStep:"list",db:null,dl:null,loaded:{p:false,o:false,s:false,pt:false},editSku:null};
 const DEF={company:"Vola Order Desk",currency:"INR",locale:"en-IN",low:5,capPct:20,capMax:50};
-const BUILD="2026-12-25.1";
+const BUILD="2026-12-25.4";
 const STATUS=["new","confirmed","dispatched","completed","cancelled"];
 const OPEN=["new","confirmed"];
 
@@ -481,13 +481,13 @@ function needsSheet(o){
 async function sendToSheet(o,btn){
  btn.disabled=true;btn.textContent="Sending\u2026";
  try{const r=await sb.functions.invoke("stock_push",{body:{order_id:o.id}});
-  if(r&&r.error){toast(await fnError(r.error));btn.disabled=false;btn.textContent="Send to sheet";return}
+  if(r&&r.error){toast(await fnError(r.error));btn.disabled=false;btn.textContent="↺  Write to sheet";return}
   const d=r&&r.data;
   if(d&&d.error)throw new Error(d.error);
   if(d&&d.skipped){toast("Nothing sent: "+d.skipped)}
   else toast(o.id+" written to the sheet");
   await loadAll()}
- catch(e){toast(errMsg(e));btn.disabled=false;btn.textContent="Send to sheet"}}
+ catch(e){toast(errMsg(e));btn.disabled=false;btn.textContent="↺  Write to sheet"}}
 
 function canPickWarehouse(o){
  return ["senior","support","admin"].indexOf(ST.meRole)>=0&&["new","confirmed"].indexOf(o.status)>=0}
@@ -571,6 +571,10 @@ function orderRow(o){const items=el("div",{class:"items"},
  const netline=(nr&&Math.abs(nr.net-(Number(o.total)||0))>0.005)?el("div",{class:"note",style:"padding:4px 0 0",
   text:nr.d==null?("Billing "+money(nr.net))
                  :("Net "+money(nr.net)+"  \u00b7  "+(nr.d>0?nr.d+"% off MRP":"clearance"))}):null;
+ const trline=(o.transport_mode||o.freight_amount!=null)?el("div",{class:"note",style:"padding:4px 0 0",
+  text:[tmodeLabel(o),o.transport_name,o.lr_no?"LR "+o.lr_no:"",
+        o.freight_amount!=null?"Freight "+money(o.freight_amount):""].filter(Boolean).join("  \u00b7  ")
+       +(lrMissing(o)?"  \u00b7  LR copy still needed":"")}):null;
  const sheetline=needsSheet(o)?el("div",{class:"note",style:"padding:4px 0 0",
   text:"Stock came off here but never reached the Google Sheet, so the sheet is showing more than there is. Writing it across fixes the sheet only \u2014 the order stays as it is."}):null;
  const edline=o.original_total!=null?el("div",{class:"note",style:"padding:4px 0 0",
@@ -593,8 +597,12 @@ function orderRow(o){const items=el("div",{class:"items"},
   whBox=el("div",{},[el("div",{class:"note",style:"padding:6px 0 0",
    text:(o.warehouse?"Dispatching from "+WH[o.warehouse]+".  ":"Dispatch from \u2014 not chosen yet.  ")+line}),row])}
  const kids=[el("div",{class:"hd"},[el("span",{class:"id",text:o.id}),statusChip(o.status),el("span",{class:"amt",text:money(o.total)})]),
-  el("div",{class:"cust",text:o.customer||"(no customer name)"}),items,foot,netline,edline,sheetline,stamp,whBox];
+  el("div",{class:"cust",text:o.customer||"(no customer name)"}),items,foot,netline,edline,trline,sheetline,stamp,whBox];
  const bar=el("div",{class:"statrow"});let any=false;
+ if(canSetTransport(o)){
+  bar.append(el("button",{type:"button",text:o.transport_mode?"Transport":"Add transport",
+   onclick:()=>transportSheet(o)}));any=true}
+ if(o.lr_path){bar.append(el("button",{type:"button",text:"LR copy",onclick:()=>openLr(o)}));any=true}
  if(needsSheet(o)){
   const sb2=el("button",{type:"button",text:"\u21ba  Write to sheet",title:"Repairs the Google Sheet. The order itself is not changed.",
    onclick:()=>sendToSheet(o,sb2)});
@@ -649,8 +657,87 @@ async function dispatchOrder(o){
   toast(o.id+" dispatched from "+WH[o.warehouse])}
  catch(e){toast(errMsg(e))}}
 async function completeOrder(o){
+ if(lrMissing(o)){
+  toast(o.lr_no?"Attach the LR copy before completing this one":"Enter the LR number and attach the copy first");
+  if(canSetTransport(o))transportSheet(o);
+  return}
  try{const a=await sb.from("orders").update({status:"completed",completed_by:ST.meId,completed_at:new Date().toISOString()}).eq("id",o.id);
   if(a.error)throw a.error;notify(o.id,"completed");await loadAll();toast(o.id+" complete")}
+ catch(e){toast(errMsg(e))}}
+
+const TMODE={office_boy:"Office boy",porter:"Porter",transporter:"Transporter",
+ courier:"Courier",pickup:"Party collected"};
+const NEEDS_LR=["transporter","courier"];
+function tmodeLabel(o){return TMODE[o.transport_mode]||""}
+function lrMissing(o){return NEEDS_LR.indexOf(o.transport_mode)>=0&&(!o.lr_no||!o.lr_path)}
+function canSetTransport(o){
+ return ["admin","support","senior"].indexOf(ST.meRole)>=0 && o.status==="dispatched"}
+
+function transportSheet(o){
+ const f={};
+ const mk=(id,label,attrs)=>{const i=el("input",Object.assign({id:"t_"+id,autocomplete:"off"},attrs||{}));f[id]=i;
+  return el("div",{class:"field"},[el("label",{for:"t_"+id,text:label}),i])};
+ const modeRow=el("div",{class:"atabs",style:"margin:0 0 12px"});
+ let mode=o.transport_mode||"";
+ const extra=el("div");
+ const file=el("input",{type:"file",accept:"application/pdf,image/*",
+  style:"width:100%;padding:11px;border:1.5px dashed var(--line);border-radius:10px;background:var(--surface);font-size:14px"});
+ function paint(){
+  modeRow.textContent="";
+  for(const k of Object.keys(TMODE))modeRow.append(el("button",{type:"button","aria-pressed":String(mode===k),
+   text:TMODE[k],onclick:()=>{mode=k;paint()}}));
+  extra.textContent="";
+  if(NEEDS_LR.indexOf(mode)>=0){
+   extra.append(mk("name","Transporter",{value:o.transport_name||"",placeholder:"e.g. VRL Logistics"}),
+    mk("lr","LR / docket number",{value:o.lr_no||"",placeholder:"e.g. LR-55231"}),
+    el("div",{class:"field"},[el("label",{text:o.lr_path?"Replace the LR copy":"LR copy"}),file]),
+    el("div",{class:"note",style:"padding:0 2px 6px",
+     text:o.lr_path?"A copy is already on file. Choose a file only to replace it."
+                   :"PDF or a photo, up to 10 MB. The order cannot be completed until this is attached."}));}
+ }
+ paint();
+ const save=el("button",{class:"btn",type:"button",text:"Save transport",onclick:async()=>{
+  if(!mode){toast("Choose how it went out");return}
+  const fl=file.files&&file.files[0];
+  const amt=(f.amt.value||"").trim();
+  save.disabled=true;save.textContent="Saving\u2026";
+  try{
+   let path=o.lr_path||null;
+   if(NEEDS_LR.indexOf(mode)>=0&&fl){
+    const dot=fl.name.lastIndexOf("."),ext=(dot>0?fl.name.slice(dot+1):"pdf").toLowerCase().replace(/[^a-z0-9]/g,"");
+    path=o.id.replace(/[^A-Za-z0-9]/g,"-")+"-lr-"+Date.now()+"."+(ext||"pdf");
+    const up=await sb.storage.from("transport").upload(path,fl,{contentType:fl.type||undefined});
+    if(up.error)throw up.error}
+   const rec={transport_mode:mode,
+     transport_name:NEEDS_LR.indexOf(mode)>=0?((f.name&&f.name.value||"").trim()||null):null,
+     lr_no:NEEDS_LR.indexOf(mode)>=0?((f.lr&&f.lr.value||"").trim()||null):null,
+     lr_path:NEEDS_LR.indexOf(mode)>=0?path:null,
+     freight_amount:amt===""?null:Math.max(0,Number(amt)||0),
+     freight_note:(f.note.value||"").trim()||null};
+   rec.transport=NEEDS_LR.indexOf(mode)>=0
+    ?[rec.transport_name,rec.lr_no].filter(Boolean).join("  \u00b7  ")||TMODE[mode]
+    :TMODE[mode];
+   const a=await sb.from("orders").update(rec).eq("id",o.id);
+   if(a.error)throw a.error;
+   await loadAll();sheet.remove();toast("Transport saved for "+o.id)}
+  catch(e){toast(errMsg(e));save.disabled=false;save.textContent="Save transport"}}});
+ const panel=el("div",{class:"panel"},[el("h3",{text:"Transport for "+o.id}),
+  el("div",{class:"note",style:"padding:0 2px 10px",
+   text:[o.customer,o.city].filter(Boolean).join("  \u00b7  ")}),
+  el("div",{class:"field"},[el("label",{text:"How it went out"}),modeRow]),
+  extra,
+  el("div",{class:"two"},[mk("amt","Freight paid (\u20b9)",{type:"number",inputmode:"decimal",min:"0",step:"1",
+    value:o.freight_amount!=null?String(o.freight_amount):"",placeholder:"0"}),
+   mk("note","Note",{value:o.freight_note||"",placeholder:"e.g. paid to driver"})]),
+  save,
+  el("button",{class:"btn ghost",type:"button",text:"Cancel",style:"margin-top:8px",onclick:()=>sheet.remove()})]);
+ const sheet=el("div",{class:"sheet",onclick:e=>{if(e.target===sheet)sheet.remove()}},[panel]);
+ document.body.append(sheet)}
+
+async function openLr(o){
+ if(!o.lr_path){toast("No LR copy attached yet");return}
+ try{const a=await sb.storage.from("transport").createSignedUrl(o.lr_path,300);
+  if(a.error)throw a.error;window.open(a.data.signedUrl,"_blank","noopener")}
  catch(e){toast(errMsg(e))}}
 
 function invoiceSheet(o){const f={};
@@ -1111,6 +1198,36 @@ function adminDash(host){
   el("div",{class:"tot"},[el("span",{text:"Orders placed"}),el("span",{class:"num",text:String(all.length)})]),
   el("div",{class:"tot"},[el("span",{text:"Value completed"}),el("span",{class:"num",text:money(sum(all.filter(o=>o.status==="completed")))})]),
   el("div",{class:"tot grand"},[el("span",{text:"Value of all orders"}),el("span",{class:"num",text:money(sum(all))})])]));
+
+ // what it cost to send the goods out
+ const sent=all.filter(o=>["dispatched","completed"].indexOf(o.status)>=0);
+ const withF=sent.filter(o=>o.freight_amount!=null);
+ const freight=withF.reduce((t,o)=>t+(Number(o.freight_amount)||0),0);
+ const goodsSent=sent.reduce((t,o)=>t+(Number(o.total)||0),0);
+ host.append(el("div",{class:"sect",text:"Freight"}));
+ const fc=el("div",{class:"card"},[
+  el("div",{class:"tot"},[el("span",{text:"Freight paid"}),el("span",{class:"num",text:money(freight)})]),
+  el("div",{class:"tot"},[el("span",{text:"Average an order"}),
+   el("span",{class:"num",text:withF.length?money(freight/withF.length):"\u2014"})]),
+  el("div",{class:"tot"},[el("span",{text:"Share of goods sent"}),
+   el("span",{class:"num",text:goodsSent?((freight/goodsSent*100).toFixed(1)+"%"):"\u2014"})])]);
+ host.append(fc);
+ const byMode={};
+ for(const o of sent){const k=o.transport_mode||"(not recorded)";
+  byMode[k]=byMode[k]||{n:0,amt:0};byMode[k].n++;byMode[k].amt+=Number(o.freight_amount)||0}
+ const mc=el("div",{class:"card"});
+ for(const k of Object.keys(byMode).sort((a,b)=>byMode[b].amt-byMode[a].amt)){
+  mc.append(el("div",{class:"prow"},[
+   el("div",{class:"main"},[el("div",{class:"pname",text:TMODE[k]||k}),
+    el("div",{class:"psku",text:byMode[k].n+" order"+(byMode[k].n===1?"":"s")+
+      (byMode[k].n?"  \u00b7  "+money(byMode[k].amt/byMode[k].n)+" each":"")})]),
+   el("div",{class:"price",text:money(byMode[k].amt)})]))}
+ host.append(mc);
+ const noF=sent.length-withF.length;
+ const noLr=sent.filter(o=>lrMissing(o)).length;
+ if(noF||noLr)host.append(el("div",{class:"note",
+  text:[noF?noF+" dispatched order"+(noF===1?"":"s")+" with no freight recorded":"",
+        noLr?noLr+" waiting on an LR copy":""].filter(Boolean).join(".  ")+"."}));
 
  // by month
  const months={};

@@ -283,7 +283,7 @@ h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
 "use strict";
 const ST={products:[],orders:[],vault:{},vault2:{},config:null,cart:[],qty:{},view:"vOrder",isAdmin:false,atab:"dash",ordFilter:"all",coll:"",pq:"",pqp:"",pqd:"",rateParty:null,partyRates:{},prodRates:{},pqc:"",orderRates:{},teamSpan:"month",parties:[],partyId:null,contacts:{},contactId:null,adhoc:null,staff:[],me:"",meId:"",meRole:"",gate:true,gateStep:"list",db:null,dl:null,loaded:{p:false,o:false,s:false,pt:false},editSku:null};
 const DEF={company:"Vola Order Desk",currency:"INR",locale:"en-IN",low:5,capPct:20,capMax:50};
-const BUILD="2026-12-25.5";
+const BUILD="2026-12-25.7";
 const STATUS=["new","confirmed","dispatched","completed","cancelled"];
 const OPEN=["new","confirmed"];
 
@@ -716,9 +716,7 @@ function transportSheet(o){
      lr_path:NEEDS_LR.indexOf(mode)>=0?path:null,
      freight_amount:amt===""?null:Math.max(0,Number(amt)||0),
      freight_note:(f.note.value||"").trim()||null};
-   rec.transport=NEEDS_LR.indexOf(mode)>=0
-    ?[rec.transport_name,rec.lr_no].filter(Boolean).join("  \u00b7  ")||TMODE[mode]
-    :TMODE[mode];
+
    const a=await sb.from("orders").update(rec).eq("id",o.id);
    if(a.error)throw a.error;
    await loadAll();sheet.remove();toast("Transport saved for "+o.id)}
@@ -991,7 +989,9 @@ function openSlip(o){
     ["GSTIN",o.party_gstin],["City",o.city],["Address",o.party_address],["Contact",[o.party_contact,o.phone].filter(Boolean).join("  ")]]),
    bx("Order",[["Stage",SLABEL[o.status]||o.status],["Lines",items.length],["Packs ordered",packs],
     ["Cartons",o.cartons||""],["Order value",money(o.total)],["Salesperson",o.salesperson],
-    ["Territory",o.region],["Transport",o.transport]]),
+    ["Territory",o.region],
+    ["Sent by",[tmodeLabel(o),o.transport_name].filter(Boolean).join(" \u00b7 ")],
+    ["LR no.",o.lr_no],["Freight",o.freight_amount!=null?money(o.freight_amount):""]]),
    bx("Dispatch",[["Invoice no.",o.invoice_no],["Invoice date",o.invoice_date?slipDate(o.invoice_date):""],
     ["Approved by",ownerName(o.approved_by)],["Dispatched",o.dispatched_at?slipDate(o.dispatched_at):""],
     ["Completed",o.completed_at?slipDate(o.completed_at):""]])]),
@@ -1056,11 +1056,6 @@ function drawLabel(doc,o,n,N,c,items){
  lab(M,"Order no.");val(M+44,o.id);
  lab(M+150,"Packs");val(M+184,String(packs));
  y+=12;
- lab(M,"Transport");
- doc.setFont("helvetica","bold");doc.setFontSize(8);
- const tl=doc.splitTextToSize(String(o.transport||"\u2014"),R-M-48);
- doc.text(tl[0],M+48,y);if(tl[1]){y+=9.5;doc.text(tl[1],M+48,y)}
- y+=12;
  lab(M,"Net wt (kg)");doc.setLineWidth(.6);doc.line(M+58,y+1.5,M+150,y+1.5);
  y+=15;
 
@@ -1114,7 +1109,7 @@ function cartonSheet(o){
  const inputs=[];
  const nCar=el("input",{type:"number",min:"1",max:"60",value:String(o.cartons||1),
   style:"width:100%;padding:11px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);outline:0;font-size:15px"});
- const trans=el("input",{autocomplete:"off",value:o.transport||"",placeholder:"e.g. VRL / Gati, LR no.",
+ const trans=el("input",{type:"hidden",value:o.transport||"",
   style:"width:100%;padding:11px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);outline:0;font-size:15px"});
  const rows=el("div",{class:"card"},items.map((it,i)=>{
   const inp=el("input",{type:"number",min:"1",value:String(cartonOf(o,i)),"aria-label":"Carton for "+it.sku,
@@ -1136,7 +1131,7 @@ function cartonSheet(o){
  const panel=el("div",{class:"panel"},[el("h3",{text:"Carton labels for "+o.id}),
   el("div",{class:"two"},[
    el("div",{class:"field"},[el("label",{text:"How many cartons"}),nCar]),
-   el("div",{class:"field"},[el("label",{text:"Transport / LR"}),trans])]),
+   trans]),
   el("div",{class:"note",style:"padding:0 2px 8px",text:"Put each line in its carton. Everything is in carton 1 unless you change it."}),
   rows,btn,
   el("button",{class:"btn ghost",type:"button",text:"Cancel",style:"margin-top:8px",onclick:()=>sheet.remove()})]);
@@ -1166,7 +1161,6 @@ function openLabels(o){
    el("div",{class:"gr"},[
     el("span",{},[el("i",{text:"Order no."}),el("b",{text:o.id})]),
     el("span",{},[el("i",{text:"Packs"}),el("b",{text:String(packs)})]),
-    el("span",{},[el("i",{text:"Transport"}),el("b",{text:o.transport||"\u2014"})]),
     el("span",{},[el("i",{text:"Net wt (kg)"}),el("span",{class:"wr"})])]),
    el("div",{class:"carton",text:"CARTON "+n+" OF "+N}),
    el("div",{class:"body"},[

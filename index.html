@@ -283,7 +283,7 @@ h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
 "use strict";
 const ST={products:[],orders:[],vault:{},vault2:{},config:null,cart:[],qty:{},view:"vOrder",isAdmin:false,atab:"dash",ordFilter:"all",coll:"",pq:"",pqp:"",pqd:"",rateParty:null,partyRates:{},prodRates:{},pqc:"",orderRates:{},teamSpan:"month",parties:[],partyId:null,contacts:{},contactId:null,adhoc:null,staff:[],me:"",meId:"",meRole:"",gate:true,gateStep:"list",db:null,dl:null,loaded:{p:false,o:false,s:false,pt:false},editSku:null};
 const DEF={company:"Vola Order Desk",currency:"INR",locale:"en-IN",low:5,capPct:20,capMax:50};
-const BUILD="2026-12-24.13";
+const BUILD="2026-12-25.1";
 const STATUS=["new","confirmed","dispatched","completed","cancelled"];
 const OPEN=["new","confirmed"];
 
@@ -572,7 +572,7 @@ function orderRow(o){const items=el("div",{class:"items"},
   text:nr.d==null?("Billing "+money(nr.net))
                  :("Net "+money(nr.net)+"  \u00b7  "+(nr.d>0?nr.d+"% off MRP":"clearance"))}):null;
  const sheetline=needsSheet(o)?el("div",{class:"note",style:"padding:4px 0 0",
-  text:"Stock came off here but this order never reached the Google Sheet."}):null;
+  text:"Stock came off here but never reached the Google Sheet, so the sheet is showing more than there is. Writing it across fixes the sheet only \u2014 the order stays as it is."}):null;
  const edline=o.original_total!=null?el("div",{class:"note",style:"padding:4px 0 0",
   text:"Trimmed by "+(ownerName(o.edited_by)||"Rakhi Ma'am")+"  \u00b7  was "+money(o.original_total)+"  \u00b7  "+fmtDate(o.edited_at)}):null;
  const stamp=o.approved_at?el("div",{class:"note",style:"padding:4px 0 0",
@@ -596,7 +596,8 @@ function orderRow(o){const items=el("div",{class:"items"},
   el("div",{class:"cust",text:o.customer||"(no customer name)"}),items,foot,netline,edline,sheetline,stamp,whBox];
  const bar=el("div",{class:"statrow"});let any=false;
  if(needsSheet(o)){
-  const sb2=el("button",{type:"button",text:"Send to sheet",onclick:()=>sendToSheet(o,sb2)});
+  const sb2=el("button",{type:"button",text:"\u21ba  Write to sheet",title:"Repairs the Google Sheet. The order itself is not changed.",
+   onclick:()=>sendToSheet(o,sb2)});
   bar.append(sb2);any=true}
  if(canEditItems(o)){
   bar.append(el("button",{type:"button",text:"Edit items",onclick:()=>editItemsSheet(o)}));any=true}

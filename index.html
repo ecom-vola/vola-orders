@@ -283,7 +283,7 @@ h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
 "use strict";
 const ST={products:[],orders:[],vault:{},vault2:{},config:null,cart:[],qty:{},view:"vOrder",isAdmin:false,atab:"dash",ordFilter:"all",coll:"",pq:"",pqp:"",pqd:"",rateParty:null,partyRates:{},prodRates:{},pqc:"",orderRates:{},teamSpan:"month",parties:[],partyId:null,contacts:{},contactId:null,adhoc:null,staff:[],me:"",meId:"",meRole:"",gate:true,gateStep:"list",db:null,dl:null,loaded:{p:false,o:false,s:false,pt:false},editSku:null};
 const DEF={company:"Vola Order Desk",currency:"INR",locale:"en-IN",low:5,capPct:20,capMax:50};
-const BUILD="2026-12-25.4";
+const BUILD="2026-12-25.5";
 const STATUS=["new","confirmed","dispatched","completed","cancelled"];
 const OPEN=["new","confirmed"];
 
@@ -600,7 +600,8 @@ function orderRow(o){const items=el("div",{class:"items"},
   el("div",{class:"cust",text:o.customer||"(no customer name)"}),items,foot,netline,edline,trline,sheetline,stamp,whBox];
  const bar=el("div",{class:"statrow"});let any=false;
  if(canSetTransport(o)){
-  bar.append(el("button",{type:"button",text:o.transport_mode?"Transport":"Add transport",
+  bar.append(el("button",{class:lrMissing(o)?"goahead":"",type:"button",
+   text:lrMissing(o)?"Attach LR copy":(o.transport_mode?"Transport":"Add transport"),
    onclick:()=>transportSheet(o)}));any=true}
  if(o.lr_path){bar.append(el("button",{type:"button",text:"LR copy",onclick:()=>openLr(o)}));any=true}
  if(needsSheet(o)){
@@ -623,12 +624,12 @@ function orderRow(o){const items=el("div",{class:"items"},
   bar.append(el("button",{type:"button",text:"Carton labels",onclick:()=>canDispatch()?cartonSheet(o):openLabels(o)}));any=true}
  if(o.invoice_path&&isSenior()){
   bar.append(el("button",{type:"button",text:"View invoice",onclick:()=>openInvoice(o)}));any=true}
- if(canEdit()){
+ if(canEdit()&&["dispatched","completed"].indexOf(o.status)<0){
   for(const s of STATUS){
    if(s===o.status)continue;
    if(o.status==="new"&&(s==="confirmed"||s==="cancelled"))continue;
    if(o.status==="confirmed"&&s==="dispatched")continue;
-   if(o.status==="dispatched"&&s==="completed")continue;
+   if(["dispatched","completed"].indexOf(s)>=0)continue;
    bar.append(el("button",{type:"button",text:SACTION[s]||("Mark "+s),onclick:()=>setStatus(o,s)}));any=true}}
  if(any)kids.push(bar);
  return el("div",{class:"ord"},kids)}
@@ -657,8 +658,8 @@ async function dispatchOrder(o){
   toast(o.id+" dispatched from "+WH[o.warehouse])}
  catch(e){toast(errMsg(e))}}
 async function completeOrder(o){
- if(lrMissing(o)){
-  toast(o.lr_no?"Attach the LR copy before completing this one":"Enter the LR number and attach the copy first");
+ if(NEEDS_LR.indexOf(o.transport_mode)>=0&&!o.lr_no){
+  toast("Enter the LR number first \u2014 the copy can follow");
   if(canSetTransport(o))transportSheet(o);
   return}
  try{const a=await sb.from("orders").update({status:"completed",completed_by:ST.meId,completed_at:new Date().toISOString()}).eq("id",o.id);
@@ -671,7 +672,8 @@ const NEEDS_LR=["transporter","courier"];
 function tmodeLabel(o){return TMODE[o.transport_mode]||""}
 function lrMissing(o){return NEEDS_LR.indexOf(o.transport_mode)>=0&&(!o.lr_no||!o.lr_path)}
 function canSetTransport(o){
- return ["admin","support","senior"].indexOf(ST.meRole)>=0 && o.status==="dispatched"}
+ return ["admin","support","senior"].indexOf(ST.meRole)>=0
+        && ["dispatched","completed"].indexOf(o.status)>=0}
 
 function transportSheet(o){
  const f={};
@@ -693,7 +695,7 @@ function transportSheet(o){
     el("div",{class:"field"},[el("label",{text:o.lr_path?"Replace the LR copy":"LR copy"}),file]),
     el("div",{class:"note",style:"padding:0 2px 6px",
      text:o.lr_path?"A copy is already on file. Choose a file only to replace it."
-                   :"PDF or a photo, up to 10 MB. The order cannot be completed until this is attached."}));}
+                   :"PDF or a photo, up to 10 MB. You can attach it later, including after the order is complete."}));}
  }
  paint();
  const save=el("button",{class:"btn",type:"button",text:"Save transport",onclick:async()=>{

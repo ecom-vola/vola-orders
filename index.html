@@ -286,7 +286,7 @@ h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
 "use strict";
 const ST={products:[],orders:[],vault:{},vault2:{},warehouses:[],config:null,cart:[],qty:{},view:"vOrder",isAdmin:false,atab:"dash",ordFilter:"all",coll:"",pq:"",pqp:"",pqd:"",rateParty:null,partyRates:{},prodRates:{},pqc:"",orderRates:{},teamSpan:"month",parties:[],partyId:null,contacts:{},contactId:null,adhoc:null,staff:[],me:"",meId:"",meRole:"",gate:true,gateStep:"list",db:null,dl:null,loaded:{p:false,o:false,s:false,pt:false},editSku:null};
 const DEF={company:"Vola Order Desk",currency:"INR",locale:"en-IN",low:5,capPct:20,capMax:50};
-const BUILD="2026-12-25.12";
+const BUILD="2026-12-25.13";
 const STATUS=["new","confirmed","dispatched","completed","cancelled"];
 const OPEN=["new","confirmed"];
 
@@ -1007,8 +1007,11 @@ async function openPi(o){
   const rate=netOf(it.price,pid,it.sku);
   const qty=Number(it.qty)||0;
   return {i:i+1,sku:it.sku||"",name:it.name||"",qty:qty,mrp:Number(it.price)||0,rate:rate,amt:rate*qty}});
- const sub=rows.reduce((t,r)=>t+r.amt,0);
- const tax=gst>0?sub*gst/100:0;
+ const incl=c.gst_inclusive!==false;
+ const gross=rows.reduce((t,r)=>t+r.amt,0);
+ const taxable=(gst>0&&incl)?gross/(1+gst/100):gross;
+ const tax=gst>0?(incl?gross-taxable:gross*gst/100):0;
+ const payable=incl?gross:gross+tax;
  const party=(ST.parties||[]).find(p=>p.id===pid)||{};
 
  const tb=el("table",{},[
@@ -1023,9 +1026,9 @@ async function openPi(o){
  const totLine=(k,v,strong)=>el("div",{class:"tot"+(strong?" grand":"")},
   [el("span",{text:k}),el("span",{class:"num",text:v})]);
  const totals=el("div",{style:"margin-top:10px;max-width:330px;margin-left:auto"},[
-  totLine("Taxable value",money(sub)),
-  gst>0?totLine("GST @ "+gst+"%",money(tax)):null,
-  totLine("Total payable",money(sub+tax),true)]);
+  totLine("Taxable value",money(taxable)),
+  gst>0?totLine("GST @ "+gst+"%"+(incl?" (included)":""),money(tax)):null,
+  totLine("Total payable",money(payable),true)]);
 
  const body=el("div",{class:"sl"},[
   el("h2",{text:"PROFORMA INVOICE"}),
@@ -1038,7 +1041,11 @@ async function openPi(o){
    bx("Proforma",[["Proforma no.",no],["Date",slipDate(o.pi_at||new Date().toISOString())],
      ["Against order",o.id],["Order date",slipDate(o.createdAt)],
      ["Salesperson",o.salesperson||""],["Raised by",ownerName(o.pi_by)||""]])]),
-  tb, totals,
+  tb,
+  gst>0?el("div",{style:"margin-top:8px;font-size:10.5px;color:#444",
+   text:incl?("Rates shown include GST at "+gst+"%. The taxable value and tax below are worked back out of them.")
+            :("GST at "+gst+"% is added to the rates shown.")}):null,
+  totals,
   c.bank_details?el("div",{style:"margin-top:12px;font-size:10.5px;white-space:pre-line"},
     [el("b",{text:"Payment  "}),document.createTextNode(c.bank_details)]):null,
   c.pi_terms?el("div",{style:"margin-top:8px;font-size:10px;color:#444;white-space:pre-line",text:c.pi_terms}):null,
@@ -2124,7 +2131,9 @@ function adminSettings(host){const c=cfg();const f={};
    text:"Last refreshed "+fmtDate(cc.stock_synced_at)+(cc.stock_synced_note?"  \u00b7  "+cc.stock_synced_note:"")}):null]);
  // what prints on a proforma
  const gstIn=el("input",{id:"g_gst",type:"number",min:"0",max:"100",step:"0.5",
-  value:cc.gst_pct!=null?String(cc.gst_pct):"18"});
+  value:cc.gst_pct!=null?String(cc.gst_pct):"5"});
+ const inclIn=el("input",{type:"checkbox"});
+ inclIn.checked=cc.gst_inclusive!==false;
  const bankIn=el("textarea",{id:"g_bank",rows:"4",placeholder:"Bank, branch, account number, IFSC",
   style:"width:100%;background:var(--surface);border:1.5px solid var(--line);border-radius:10px;padding:11px 12px;outline:0;font-size:14px;font-family:inherit"});
  bankIn.value=cc.bank_details||"";
@@ -2134,12 +2143,15 @@ function adminSettings(host){const c=cfg();const f={};
  const piCard=el("div",{class:"card pad"},[
   el("div",{class:"field"},[el("label",{for:"g_gst",text:"GST rate on a proforma (%)"}),gstIn,
    el("div",{class:"note",style:"padding:4px 2px 0",
-    text:"Set 0 to leave GST off the proforma entirely. Check this against the rate your tableware actually attracts."})]),
+    text:"Set 0 to leave GST off the proforma entirely."})]),
+  el("label",{style:"display:flex;gap:9px;align-items:center;font-size:13.5px;padding:2px 2px 12px"},
+   [inclIn,document.createTextNode("MRP already includes GST (tax is taken out of the rate, not added on top)")]),
   el("div",{class:"field"},[el("label",{for:"g_bank",text:"Payment details"}),bankIn]),
   el("div",{class:"field"},[el("label",{for:"g_terms",text:"Terms printed at the foot"}),termIn]),
   el("button",{class:"btn",type:"button",text:"Save proforma settings",onclick:async()=>{
    try{const a=await sb.from("settings").update({
      gst_pct:Math.max(0,Math.min(100,Number(gstIn.value)||0)),
+     gst_inclusive:!!inclIn.checked,
      bank_details:(bankIn.value||"").trim(),
      pi_terms:(termIn.value||"").trim()}).eq("id",1);
     if(a.error)throw a.error;await loadAll();toast("Saved")}catch(e){toast(errMsg(e))}}})]);

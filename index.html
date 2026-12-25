@@ -286,7 +286,7 @@ h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
 "use strict";
 const ST={products:[],orders:[],vault:{},vault2:{},warehouses:[],config:null,cart:[],qty:{},view:"vOrder",isAdmin:false,atab:"dash",ordFilter:"all",coll:"",pq:"",pqp:"",pqd:"",rateParty:null,partyRates:{},prodRates:{},pqc:"",orderRates:{},teamSpan:"month",parties:[],partyId:null,contacts:{},contactId:null,adhoc:null,staff:[],me:"",meId:"",meRole:"",gate:true,gateStep:"list",db:null,dl:null,loaded:{p:false,o:false,s:false,pt:false},editSku:null};
 const DEF={company:"Vola Order Desk",currency:"INR",locale:"en-IN",low:5,capPct:20,capMax:50};
-const BUILD="2026-12-25.10";
+const BUILD="2026-12-25.12";
 const STATUS=["new","confirmed","dispatched","completed","cancelled"];
 const OPEN=["new","confirmed"];
 
@@ -614,6 +614,9 @@ function orderRow(o){const items=el("div",{class:"items"},
   bar.append(sb2);any=true}
  if(canEditItems(o)){
   bar.append(el("button",{type:"button",text:"Edit items",onclick:()=>editItemsSheet(o)}));any=true}
+ if(canRaisePi()&&o.status!=="cancelled"){
+  bar.append(el("button",{type:"button",text:o.pi_no?"Proforma "+o.pi_no:"Proforma invoice",
+   onclick:()=>openPi(o)}));any=true}
  if(canApprove()&&o.status==="new"){
   bar.append(el("button",{class:"goahead",type:"button",text:"Go ahead",onclick:()=>approveOrder(o)}));
   bar.append(el("button",{type:"button",text:"Decline",onclick:()=>setStatus(o,"cancelled")}));any=true}
@@ -978,6 +981,78 @@ function bulkStockSheet(){const c=cfg();
 function slipDate(v){if(!v)return "\u2014";const d=new Date(v);return isNaN(d)?"\u2014":d.toLocaleDateString("en-IN",{day:"2-digit",month:"short",year:"numeric"})}
 function bx(title,rows){return el("div",{class:"bx"},[el("div",{},[el("b",{text:title})])].concat(
  rows.filter(Boolean).map(r=>el("div",{},[document.createTextNode(r[0]+": "),el("b",{text:String(r[1]==null||r[1]===""?"\u2014":r[1])})]))))}
+
+function canRaisePi(){return ["admin","senior","owner"].indexOf(ST.meRole)>=0}
+
+// a proforma for one order: the party, the lines at the rate they will be billed,
+// GST on top, and a number that is handed out once and kept on the order
+async function openPi(o){
+ let no=o.pi_no;
+ if(!no&&["admin","senior"].indexOf(ST.meRole)>=0){
+  try{const r=await sb.rpc("next_pi_no");
+   if(r.error)throw r.error;
+   no=r.data;
+   const a=await sb.from("orders").update({pi_no:no,pi_at:new Date().toISOString(),pi_by:ST.meId}).eq("id",o.id);
+   if(a.error)throw a.error;
+   await loadAll();
+   const fresh=ST.orders.find(x=>x.id===o.id);if(fresh)o=fresh}
+  catch(e){toast(errMsg(e));return}}
+ if(!no){toast("No proforma has been raised for this order yet");return}
+
+ const c=ST.config||{};
+ const gst=Number(c.gst_pct);
+ const items=o.items||[];
+ const pid=o.party_id;
+ const rows=items.map((it,i)=>{
+  const rate=netOf(it.price,pid,it.sku);
+  const qty=Number(it.qty)||0;
+  return {i:i+1,sku:it.sku||"",name:it.name||"",qty:qty,mrp:Number(it.price)||0,rate:rate,amt:rate*qty}});
+ const sub=rows.reduce((t,r)=>t+r.amt,0);
+ const tax=gst>0?sub*gst/100:0;
+ const party=(ST.parties||[]).find(p=>p.id===pid)||{};
+
+ const tb=el("table",{},[
+  el("thead",{},[el("tr",{},["Sr","SKU","Product","Qty","MRP","Rate","Amount"].map(h=>el("th",{text:h})))]),
+  el("tbody",{},rows.map(r=>el("tr",{},[
+   el("td",{class:"n",text:String(r.i)}),el("td",{text:r.sku}),el("td",{text:r.name}),
+   el("td",{class:"n",text:String(r.qty)}),
+   el("td",{class:"n",text:r.mrp?money(r.mrp):""}),
+   el("td",{class:"n",text:money(r.rate)}),
+   el("td",{class:"n",text:money(r.amt)})])))]);
+
+ const totLine=(k,v,strong)=>el("div",{class:"tot"+(strong?" grand":"")},
+  [el("span",{text:k}),el("span",{class:"num",text:v})]);
+ const totals=el("div",{style:"margin-top:10px;max-width:330px;margin-left:auto"},[
+  totLine("Taxable value",money(sub)),
+  gst>0?totLine("GST @ "+gst+"%",money(tax)):null,
+  totLine("Total payable",money(sub+tax),true)]);
+
+ const body=el("div",{class:"sl"},[
+  el("h2",{text:"PROFORMA INVOICE"}),
+  el("div",{class:"meta"},[
+   bx("From",[["Firm",c.legal_name||c.company||""],["GSTIN",c.gstin||""],
+     ["Address",c.reg_address||""],["Phone",c.phone||""],["Email",c.email||""]]),
+   bx("Bill to",[["Party",o.customer||""],["GSTIN",o.party_gstin||""],
+     ["Address",o.party_address||party.address||""],["City",o.city||""],
+     ["Contact",[o.party_contact,o.phone].filter(Boolean).join("  ")]]),
+   bx("Proforma",[["Proforma no.",no],["Date",slipDate(o.pi_at||new Date().toISOString())],
+     ["Against order",o.id],["Order date",slipDate(o.createdAt)],
+     ["Salesperson",o.salesperson||""],["Raised by",ownerName(o.pi_by)||""]])]),
+  tb, totals,
+  c.bank_details?el("div",{style:"margin-top:12px;font-size:10.5px;white-space:pre-line"},
+    [el("b",{text:"Payment  "}),document.createTextNode(c.bank_details)]):null,
+  c.pi_terms?el("div",{style:"margin-top:8px;font-size:10px;color:#444;white-space:pre-line",text:c.pi_terms}):null,
+  el("div",{style:"margin-top:6px;font-size:10px;color:#444",
+   text:"This is a proforma invoice and not a tax invoice. It does not accompany the goods."}),
+  el("div",{class:"sign"},[el("div",{text:"Prepared by"}),el("div",{text:"For "+(c.legal_name||c.company||"")})])]);
+
+ setPageSize("@media print{@page{size:A4;margin:12mm}}");
+ const wrap=el("div",{class:"slip"},[
+  el("div",{class:"slipbar"},[
+   el("button",{class:"pr",type:"button",text:"Print / Save as PDF  (A4)",onclick:()=>window.print()}),
+   el("button",{type:"button",text:"Close",onclick:()=>{clearPageSize();wrap.remove()}})]),
+  body]);
+ document.body.append(wrap)}
 
 function openSlip(o){
  const items=o.items||[];
@@ -2047,6 +2122,29 @@ function adminSettings(host){const c=cfg();const f={};
     if(a.error)throw a.error;await loadAll();toast("Sheet link saved")}catch(e){toast(errMsg(e))}}}),
   cc.stock_synced_at?el("div",{class:"note",style:"padding:8px 2px 0",
    text:"Last refreshed "+fmtDate(cc.stock_synced_at)+(cc.stock_synced_note?"  \u00b7  "+cc.stock_synced_note:"")}):null]);
+ // what prints on a proforma
+ const gstIn=el("input",{id:"g_gst",type:"number",min:"0",max:"100",step:"0.5",
+  value:cc.gst_pct!=null?String(cc.gst_pct):"18"});
+ const bankIn=el("textarea",{id:"g_bank",rows:"4",placeholder:"Bank, branch, account number, IFSC",
+  style:"width:100%;background:var(--surface);border:1.5px solid var(--line);border-radius:10px;padding:11px 12px;outline:0;font-size:14px;font-family:inherit"});
+ bankIn.value=cc.bank_details||"";
+ const termIn=el("textarea",{id:"g_terms",rows:"3",
+  style:"width:100%;background:var(--surface);border:1.5px solid var(--line);border-radius:10px;padding:11px 12px;outline:0;font-size:14px;font-family:inherit"});
+ termIn.value=cc.pi_terms||"";
+ const piCard=el("div",{class:"card pad"},[
+  el("div",{class:"field"},[el("label",{for:"g_gst",text:"GST rate on a proforma (%)"}),gstIn,
+   el("div",{class:"note",style:"padding:4px 2px 0",
+    text:"Set 0 to leave GST off the proforma entirely. Check this against the rate your tableware actually attracts."})]),
+  el("div",{class:"field"},[el("label",{for:"g_bank",text:"Payment details"}),bankIn]),
+  el("div",{class:"field"},[el("label",{for:"g_terms",text:"Terms printed at the foot"}),termIn]),
+  el("button",{class:"btn",type:"button",text:"Save proforma settings",onclick:async()=>{
+   try{const a=await sb.from("settings").update({
+     gst_pct:Math.max(0,Math.min(100,Number(gstIn.value)||0)),
+     bank_details:(bankIn.value||"").trim(),
+     pi_terms:(termIn.value||"").trim()}).eq("id",1);
+    if(a.error)throw a.error;await loadAll();toast("Saved")}catch(e){toast(errMsg(e))}}})]);
+ host.append(el("div",{class:"sect",text:"Proforma invoice"}),piCard);
+
  host.append(el("div",{class:"sect",text:"Stock from Google Sheets"}),sheetCard);
 
  // the address the app posts dispatches to. Saved where no staff login can read it back.

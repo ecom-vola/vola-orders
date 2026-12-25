@@ -286,7 +286,7 @@ h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
 "use strict";
 const ST={products:[],orders:[],vault:{},vault2:{},warehouses:[],config:null,cart:[],qty:{},view:"vOrder",isAdmin:false,atab:"dash",ordFilter:"all",coll:"",pq:"",pqp:"",pqd:"",rateParty:null,partyRates:{},prodRates:{},pqc:"",orderRates:{},teamSpan:"month",parties:[],partyId:null,contacts:{},contactId:null,adhoc:null,staff:[],me:"",meId:"",meRole:"",gate:true,gateStep:"list",db:null,dl:null,loaded:{p:false,o:false,s:false,pt:false},editSku:null};
 const DEF={company:"Vola Order Desk",currency:"INR",locale:"en-IN",low:5,capPct:20,capMax:50};
-const BUILD="2026-12-25.14";
+const BUILD="2026-12-25.15";
 const STATUS=["new","confirmed","dispatched","completed","cancelled"];
 const OPEN=["new","confirmed"];
 
@@ -795,12 +795,14 @@ function renderAdmin(){const host=$("#vAdmin");if(ST.view!=="vAdmin")return;if(b
  if(!isSenior()){host.append(el("div",{class:"card lock"},[
   el("div",{class:"big",text:"\ud83d\udd12"}),el("h3",{text:"Office only"}),
   el("p",{text:"The catalogue, stock figures and order status are managed from the office login. Your own orders are on the Orders tab."})]));return}
- const LBL={dash:"Dashboard",prod:"Products",low:"Low stock",wh:"Warehouses",stk:"Stock analysis",party:"Parties",disc:"Discounts",clear:"Clearance",rate:"Net rate",orders:"Orders",team:"Team",set:"Settings"};
- const TABS=(canEdit()?["dash","prod","low","wh","stk","party","disc","clear","rate","orders","team","set"]
-                      :["dash","prod","low","wh","stk","party","disc","clear","rate","orders","team"])
+ const LBL={dash:"Dashboard",prod:"Products",low:"Low stock",wh:"Warehouses",stk:"Stock analysis",party:"Parties",pay:"Payments",disc:"Discounts",clear:"Clearance",rate:"Net rate",orders:"Orders",team:"Team",set:"Settings"};
+ const TABS=(canEdit()?["dash","prod","low","wh","stk","party","disc","clear","rate","pay","orders","team","set"]
+                      :["dash","prod","low","wh","stk","party","disc","clear","rate","pay","orders","team"])
   .filter(t=>(["stk","low","wh"].indexOf(t)<0)||canSeeAnalysis())
   // support runs dispatch, not pricing
-  .filter(t=>["disc","clear","rate"].indexOf(t)<0||canSeeMoney());
+  .filter(t=>["disc","clear","rate"].indexOf(t)<0||canSeeMoney())
+  // what customers owe is for the owner, Rakhi and the office
+  .filter(t=>t!=="pay"||canSeePay());
  if(TABS.indexOf(ST.atab)<0)ST.atab="dash";
  if(!canEdit())host.append(el("div",{class:"note",style:"padding:2px 2px 0",
   text:canSetDiscount()?"You can set stock and discounts here. The catalogue, parties and order status are managed from the office login."
@@ -816,6 +818,7 @@ function renderAdmin(){const host=$("#vAdmin");if(ST.view!=="vAdmin")return;if(b
  else if(ST.atab==="rate")adminNetRate(host);
  else if(ST.atab==="prod")adminProducts(host);
  else if(ST.atab==="party")adminParties(host);
+ else if(ST.atab==="pay")adminPayments(host);
  else if(ST.atab==="orders")adminOrders(host);
  else if(ST.atab==="team")adminTeam(host);
  else adminSettings(host);
@@ -1786,6 +1789,148 @@ function adminWarehouses(host){
      r.needB,r.needG,r.moveToB,r.moveToG]);
    saveFile("warehouse-needs.csv",csv(out))}}))}
 
+/* ---------------- payments received ---------------- */
+const TERMS={advance:"Advance",delivery:"Against delivery",credit:"Credit",split:"Part advance"};
+const PMODES=["Bank transfer","UPI","Cheque","Cash","Adjustment"];
+function canSeePay(){return ["owner","senior","admin"].indexOf(ST.meRole)>=0}
+function canTakePay(){return ST.meRole==="senior"||ST.meRole==="admin"}
+function todayISO(){const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)}
+function dayDiff(a,b){return Math.round((Date.parse(a+"T00:00:00")-Date.parse(b+"T00:00:00"))/864e5)}
+function termsLabel(k,d){return k==="credit"?((Number(d)||0)+" days"):(TERMS[k]||"Terms not set")}
+function fmtDay(iso){if(!iso)return"";const d=new Date(iso+"T00:00:00");if(isNaN(d))return iso;
+ return d.toLocaleDateString(cfg().locale||"en-IN",{day:"2-digit",month:"short",year:"numeric"})}
+function dueState(r){
+ if(r.bal<=0.5)return{k:"ok",t:"Settled"};
+ if(!r.due_on)return{k:"grey",t:"Due on dispatch"};
+ const n=dayDiff(r.due_on,todayISO());
+ if(n<0)return{k:"out",t:Math.abs(n)+(Math.abs(n)===1?" day overdue":" days overdue")};
+ if(n===0)return{k:"low",t:"Due today"};
+ if(n<=14)return{k:"low",t:"Due in "+n+" days"};
+ return{k:"grey",t:"Due "+fmtDay(r.due_on)}}
+function payRows(){
+ const by={};for(const p of (ST.payments||[])){(by[p.order_id]=by[p.order_id]||[]).push(p)}
+ return (ST.dues||[]).map(d=>{const bill=Number(d.billable)||0,rec=Number(d.received)||0;
+   return Object.assign({},d,{bill:bill,rec:rec,bal:Math.round((bill-rec)*100)/100,
+    list:(by[d.order_id]||[]).slice().sort((a,b)=>(a.paid_on<b.paid_on?1:-1))})})
+  .sort((a,b)=>{const x=a.due_on||"9999-12-31",y=b.due_on||"9999-12-31";
+   return x<y?-1:x>y?1:(a.order_id<b.order_id?-1:1)})}
+
+function adminPayments(host){
+ const rows=payRows(),t=todayISO();
+ const open=rows.filter(r=>r.bal>0.5);
+ const over=open.filter(r=>r.due_on&&dayDiff(r.due_on,t)<0);
+ const soon=open.filter(r=>r.due_on&&dayDiff(r.due_on,t)>=0&&dayDiff(r.due_on,t)<=14);
+ const part=rows.filter(r=>r.rec>0.5&&r.bal>0.5);
+ const paid=rows.filter(r=>r.bal<=0.5);
+ const sum=a=>a.reduce((s,r)=>s+r.bal,0);
+ const mRec=(ST.payments||[]).filter(p=>String(p.paid_on||"").slice(0,7)===t.slice(0,7))
+  .reduce((s,p)=>s+(Number(p.amount)||0),0);
+ if(!ST.payMode)ST.payMode="over";
+ host.append(el("div",{class:"note",style:"padding:2px 2px 10px",
+  text:"Terms come from the party sheet and are fixed on the order the day it is placed, so changing a party later does not rewrite what was already agreed. Credit is counted from the dispatch date; advance is counted from approval."}));
+ const tiles=el("div",{class:"kpis"});
+ const tile=(lab,val,sub)=>tiles.append(el("div",{class:"kpi"},[el("div",{class:"lab",text:lab}),
+  el("div",{class:"val",text:val}),sub?el("div",{class:"sub",text:sub}):null]));
+ tile("Outstanding",money(sum(open)),open.length+(open.length===1?" order unpaid":" orders unpaid"));
+ tile("Overdue",money(sum(over)),over.length+" past the due date");
+ tile("Due in 14 days",money(sum(soon)),soon.length+" coming up");
+ tile("Received this month",money(mRec),"across all parties");
+ host.append(tiles);
+ const MODES=[["over","Overdue"],["soon","Due soon"],["open","Outstanding"],
+  ["part","Part paid"],["paid","Settled"],["all","Every order"]];
+ host.append(el("div",{class:"atabs",style:"margin-top:12px"},MODES.map(m=>
+  el("button",{type:"button","aria-pressed":String(ST.payMode===m[0]),text:m[1],
+   onclick:()=>{ST.payMode=m[0];renderAdmin()}}))));
+ const pick=({over:over,soon:soon,open:open,part:part,paid:paid,all:rows})[ST.payMode]||rows;
+ const card=el("div",{class:"card",style:"margin-top:10px"});
+ if(!pick.length)card.append(el("div",{class:"empty",
+  text:ST.payMode==="over"?"Nothing is overdue.":ST.payMode==="paid"?"Nothing settled yet.":"Nothing here."}));
+ for(const r of pick.slice(0,150)){
+  const d=dueState(r);
+  card.append(el("div",{class:"prow",style:"cursor:pointer",onclick:()=>paySheet(r)},[
+   el("div",{class:"main"},[
+    el("div",{class:"pname",text:r.party||"\u2014"}),
+    el("div",{class:"psku",text:r.order_id+(r.invoice_no?"  \u00b7  "+r.invoice_no:"")}),
+    el("div",{class:"sgrid"},[
+     el("span",{},[el("i",{text:"Billed "}),el("b",{class:"num",text:money(r.bill)})]),
+     r.rec>0.5?el("span",{},[el("i",{text:"Received "}),el("b",{class:"num",text:money(r.rec)})]):null,
+     el("span",{},[el("i",{text:"Balance "}),el("b",{class:"num",text:money(r.bal)})])]),
+    el("div",{class:"pmeta"},[
+     el("span",{class:"chip grey",text:termsLabel(r.terms_kind,r.credit_days)}),
+     el("span",{class:"chip "+d.k,text:d.t}),
+     r.status!=="completed"?el("span",{class:"chip grey",text:r.status==="confirmed"?"Not dispatched":"Dispatched"}):null]),
+    (r.city||r.salesperson)?el("div",{class:"note",style:"padding:4px 0 0",
+     text:[r.city,r.salesperson].filter(Boolean).join("  \u00b7  ")}):null])]))}
+ host.append(card);
+ if(pick.length>150)host.append(el("div",{class:"note",text:"Showing the first 150 of "+pick.length+"."}));
+ host.append(el("button",{class:"btn ghost",type:"button",text:"Export this list (CSV)",style:"margin-top:12px",
+  onclick:()=>{const o=[["Order","Party","City","Salesperson","Status","Invoice","Terms","Due on","Billed","Received","Balance"]];
+   for(const r of pick)o.push([r.order_id,r.party||"",r.city||"",r.salesperson||"",r.status,r.invoice_no||"",
+    termsLabel(r.terms_kind,r.credit_days),r.due_on||"",r.bill,r.rec,r.bal]);
+   saveFile("payments.csv",csv(o))}}))}
+
+function paySheet(r){
+ const f={};
+ const mk=(id,label,attrs)=>{const i=el("input",Object.assign({id:"y_"+id,autocomplete:"off"},attrs||{}));f[id]=i;
+  return el("div",{class:"field"},[el("label",{for:"y_"+id,text:label}),i])};
+ let mode=PMODES[0];
+ const modeRow=el("div",{class:"atabs",style:"margin:0 0 12px"});
+ function paint(){modeRow.textContent="";
+  for(const m of PMODES)modeRow.append(el("button",{type:"button","aria-pressed":String(mode===m),
+   text:m,onclick:()=>{mode=m;paint()}}))}
+ paint();
+ const hist=el("div",{class:"card",style:"margin:0 0 12px"});
+ if(!r.list.length)hist.append(el("div",{class:"empty",text:"Nothing received against this order yet."}));
+ for(const p of r.list){
+  const del=canTakePay()?el("button",{class:"btn ghost",type:"button",text:"Remove",
+   style:"flex:0 0 auto;width:auto;padding:6px 12px;margin:0;font-size:13px",onclick:async()=>{
+    if(!confirm("Remove this entry of "+money(p.amount)+"? The balance goes back up."))return;
+    try{const a=await sb.from("payments").delete().eq("id",p.id);if(a.error)throw a.error;
+     await loadAll();sheet.remove();toast("Entry removed")}catch(e){toast(errMsg(e))}}}):null;
+  hist.append(el("div",{class:"prow"},[
+   el("div",{class:"main"},[
+    el("div",{class:"pname",text:money(p.amount)}),
+    el("div",{class:"psku",text:[fmtDay(p.paid_on),p.mode,p.reference].filter(Boolean).join("  \u00b7  ")}),
+    p.note?el("div",{class:"note",style:"padding:4px 0 0",text:p.note}):null]),del]))}
+ const d=dueState(r);
+ const save=el("button",{class:"btn",type:"button",text:"Record payment",onclick:async()=>{
+  const amt=Number((f.amt.value||"").trim());
+  if(!(amt>0)){toast("Enter how much came in");return}
+  save.disabled=true;save.textContent="Saving\u2026";
+  try{
+   const a=await sb.from("payments").insert({order_id:r.order_id,party_id:r.party_id||null,
+    amount:Math.round(amt*100)/100,paid_on:f.day.value||todayISO(),mode:mode,
+    reference:(f.ref.value||"").trim(),note:(f.note.value||"").trim(),created_by:ST.meId});
+   if(a.error)throw a.error;
+   await loadAll();sheet.remove();toast(money(amt)+" recorded against "+r.order_id)}
+  catch(e){toast(errMsg(e));save.disabled=false;save.textContent="Record payment"}}});
+ const kids=[el("h3",{text:"Payment \u2014 "+r.order_id}),
+  el("div",{class:"note",style:"padding:0 2px 10px",
+   text:[r.party,r.city].filter(Boolean).join("  \u00b7  ")}),
+  el("div",{class:"sgrid",style:"margin:0 2px 10px"},[
+   el("span",{},[el("i",{text:"Billed "}),el("b",{class:"num",text:money(r.bill)})]),
+   el("span",{},[el("i",{text:"Received "}),el("b",{class:"num",text:money(r.rec)})]),
+   el("span",{},[el("i",{text:"Balance "}),el("b",{class:"num",text:money(r.bal)})])]),
+  el("div",{class:"pmeta",style:"margin:0 2px 12px"},[
+   el("span",{class:"chip grey",text:termsLabel(r.terms_kind,r.credit_days)}),
+   el("span",{class:"chip "+d.k,text:d.t})]),
+  hist];
+ if(canTakePay()){
+  kids.push(el("div",{class:"field"},[el("label",{text:"How it came in"}),modeRow]),
+   el("div",{class:"two"},[
+    mk("amt","Amount (\u20b9)",{type:"number",inputmode:"decimal",min:"0",step:"0.01",
+     value:r.bal>0.5?String(r.bal):"",placeholder:"0"}),
+    mk("day","Received on",{type:"date",value:todayISO()})]),
+   el("div",{class:"two"},[
+    mk("ref","Reference",{placeholder:"UTR, cheque no."}),
+    mk("note","Note",{placeholder:"e.g. part payment"})]),
+   save)}
+ else kids.push(el("div",{class:"note",style:"padding:0 2px",
+  text:"Payments are recorded by Rakhi Ma\u2019am or the office."}));
+ kids.push(el("button",{class:"btn ghost",type:"button",text:"Close",style:"margin-top:8px",onclick:()=>sheet.remove()}));
+ const sheet=el("div",{class:"sheet",onclick:e=>{if(e.target===sheet)sheet.remove()}},[el("div",{class:"panel"},kids)]);
+ document.body.append(sheet)}
+
 function adminLow(host){
  const c=cfg(),low=Number(c.low)||5;
  const st=stockStats();
@@ -2038,7 +2183,9 @@ function adminParties(host){
      p.gstin?el("span",{},[el("i",{text:"GST "}),el("b",{text:p.gstin})]):el("span",{class:"chip low",text:"No GST"}),
      el("span",{},[el("i",{text:"People "}),el("b",{text:String(contactsOf(p.id).length)})]),
      needsCheck(p.id)?el("span",{class:"chip low",text:"Names need splitting"}):null,
-     p.active===false?el("span",{class:"chip grey",text:"Hidden"}):null])]),
+     p.active===false?el("span",{class:"chip grey",text:"Hidden"}):null,
+     canSeePay()?el("span",{class:"chip "+(p.payment_kind?"grey":"low"),
+      text:p.payment_kind?termsLabel(p.payment_kind,p.credit_days):"No terms set"}):null])]),
    canEdit()?el("button",{class:"icobtn",type:"button",text:"\u270e","aria-label":"Edit "+p.name,onclick:()=>partyEdit(p)}):null]));
   foot.textContent=rows.length>LIM?("Showing the first "+LIM+" of "+rows.length+". Use the filter to narrow it down."):""}
  drawP();
@@ -2346,6 +2493,13 @@ async function loadAll(){
    (v.data||[]).forEach(r=>{m[r.sku]=r.real_qty;
     m2[r.sku]={b:Number(r.qty_bhiwandi)||0,g:Number(r.qty_goregaon)||0}});
    ST.vault=m;ST.vault2=m2}
+  if(canSeePay()){
+   try{const du=await sb.rpc("order_dues");if(du.error)throw du.error;
+    ST.dues=du.data||[];
+    const py=await sb.from("payments").select("*").order("paid_on",{ascending:false});
+    ST.payments=py.data||[]}
+   catch(e){ST.dues=[];ST.payments=[]}}
+  else{ST.dues=[];ST.payments=[]}
   try{const nr=await sb.rpc("order_nets");
    ST.orderRates={};
    for(const r of (nr.data||[]))ST.orderRates[r.order_id]=
@@ -2513,7 +2667,7 @@ async function afterSignIn(user){
 async function signOut(){
  try{await sb.auth.signOut()}catch(e){}
  ST.meId="";ST.me="";ST.meRole="";ST.isAdmin=false;ST.cart=[];
- ST.products=[];ST.orders=[];ST.staff=[];ST.vault={};ST.vault2={};ST.warehouses=[];ST.parties=[];ST.partyId=null;ST.partyRates={};ST.prodRates={};ST.orderRates={};
+ ST.products=[];ST.orders=[];ST.staff=[];ST.vault={};ST.vault2={};ST.warehouses=[];ST.parties=[];ST.partyId=null;ST.partyRates={};ST.prodRates={};ST.orderRates={};ST.dues=[];ST.payments=[];
  ST.loaded={p:false,o:false,s:false,pt:false};
  openGate();render();snap()}
 

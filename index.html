@@ -189,6 +189,9 @@ h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
 .kpi{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px 13px;box-shadow:var(--sh)}
 .kpi .n{font-size:21px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
 .kpi .l{font-size:11.5px;color:var(--mute);font-weight:600;text-transform:uppercase;letter-spacing:.05em;margin-top:3px}
+.kpi .lab{font-size:11.5px;color:var(--mute);font-weight:600;text-transform:uppercase;letter-spacing:.05em}
+.kpi .val{font-size:21px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em;margin-top:2px}
+.kpi .sub{font-size:11.5px;color:var(--mute);margin-top:2px;line-height:1.35}
 .bars{padding:4px 0}
 .bar{display:flex;align-items:center;gap:10px;padding:7px 14px;font-size:13px}
 .bar .nm{flex:0 0 36%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink2)}
@@ -281,9 +284,9 @@ h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
 
 <script>
 "use strict";
-const ST={products:[],orders:[],vault:{},vault2:{},config:null,cart:[],qty:{},view:"vOrder",isAdmin:false,atab:"dash",ordFilter:"all",coll:"",pq:"",pqp:"",pqd:"",rateParty:null,partyRates:{},prodRates:{},pqc:"",orderRates:{},teamSpan:"month",parties:[],partyId:null,contacts:{},contactId:null,adhoc:null,staff:[],me:"",meId:"",meRole:"",gate:true,gateStep:"list",db:null,dl:null,loaded:{p:false,o:false,s:false,pt:false},editSku:null};
+const ST={products:[],orders:[],vault:{},vault2:{},warehouses:[],config:null,cart:[],qty:{},view:"vOrder",isAdmin:false,atab:"dash",ordFilter:"all",coll:"",pq:"",pqp:"",pqd:"",rateParty:null,partyRates:{},prodRates:{},pqc:"",orderRates:{},teamSpan:"month",parties:[],partyId:null,contacts:{},contactId:null,adhoc:null,staff:[],me:"",meId:"",meRole:"",gate:true,gateStep:"list",db:null,dl:null,loaded:{p:false,o:false,s:false,pt:false},editSku:null};
 const DEF={company:"Vola Order Desk",currency:"INR",locale:"en-IN",low:5,capPct:20,capMax:50};
-const BUILD="2026-12-25.7";
+const BUILD="2026-12-25.10";
 const STATUS=["new","confirmed","dispatched","completed","cancelled"];
 const OPEN=["new","confirmed"];
 
@@ -493,6 +496,7 @@ function canPickWarehouse(o){
  return ["senior","support","admin"].indexOf(ST.meRole)>=0&&["new","confirmed"].indexOf(o.status)>=0}
 
 function canSeeAnalysis(){return ["owner","senior","admin"].indexOf(ST.meRole)>=0}
+function canSeeMoney(){return ["owner","senior","admin"].indexOf(ST.meRole)>=0}
 function canSetStock(){return ST.meRole==="admin"||ST.meRole==="senior"}
 function canSetDiscount(){return ST.meRole==="admin"||ST.meRole==="senior"}
 function discOf(partyId){const v=ST.partyRates[partyId];return v==null?0:Number(v)||0}
@@ -788,10 +792,12 @@ function renderAdmin(){const host=$("#vAdmin");if(ST.view!=="vAdmin")return;if(b
  if(!isSenior()){host.append(el("div",{class:"card lock"},[
   el("div",{class:"big",text:"\ud83d\udd12"}),el("h3",{text:"Office only"}),
   el("p",{text:"The catalogue, stock figures and order status are managed from the office login. Your own orders are on the Orders tab."})]));return}
- const LBL={dash:"Dashboard",prod:"Products",stk:"Stock analysis",party:"Parties",disc:"Discounts",clear:"Clearance",rate:"Net rate",orders:"Orders",team:"Team",set:"Settings"};
- const TABS=(canEdit()?["dash","prod","stk","party","disc","clear","rate","orders","team","set"]
-                      :["dash","prod","stk","party","disc","clear","rate","orders","team"])
-  .filter(t=>t!=="stk"||canSeeAnalysis());
+ const LBL={dash:"Dashboard",prod:"Products",low:"Low stock",stk:"Stock analysis",party:"Parties",disc:"Discounts",clear:"Clearance",rate:"Net rate",orders:"Orders",team:"Team",set:"Settings"};
+ const TABS=(canEdit()?["dash","prod","low","stk","party","disc","clear","rate","orders","team","set"]
+                      :["dash","prod","low","stk","party","disc","clear","rate","orders","team"])
+  .filter(t=>(t!=="stk"&&t!=="low")||canSeeAnalysis())
+  // support runs dispatch, not pricing
+  .filter(t=>["disc","clear","rate"].indexOf(t)<0||canSeeMoney());
  if(TABS.indexOf(ST.atab)<0)ST.atab="dash";
  if(!canEdit())host.append(el("div",{class:"note",style:"padding:2px 2px 0",
   text:canSetDiscount()?"You can set stock and discounts here. The catalogue, parties and order status are managed from the office login."
@@ -800,6 +806,7 @@ function renderAdmin(){const host=$("#vAdmin");if(ST.view!=="vAdmin")return;if(b
  host.append(tabs);
  if(ST.atab==="dash")adminDash(host);
  else if(ST.atab==="disc")adminDiscounts(host);
+ else if(ST.atab==="low")adminLow(host);
  else if(ST.atab==="stk")adminStock(host);
  else if(ST.atab==="clear")adminClearance(host);
  else if(ST.atab==="rate")adminNetRate(host);
@@ -1034,7 +1041,7 @@ function drawLabel(doc,o,n,N,c,items){
 
  doc.setLineWidth(.8);doc.rect(4,4,W-8,H-8);
 
- hdr("FROM");y+=3;
+ hdr(c.from?("FROM \u2014 "+String(c.from).toUpperCase()):"FROM");y+=3;
  put(c.name,M,12,"bold");y+=14;
  wrapped(c.addr,7.5,"normal",9.5);
  y+=2;put(["GSTIN: "+c.gstin,c.phone?"Ph: "+c.phone:""].filter(Boolean).join("    "),M,7.5,"bold");y+=14;
@@ -1083,7 +1090,7 @@ async function downloadLabels(o,btn){
  if(btn){btn.disabled=true;btn.textContent="Building PDF\u2026"}
  try{
   const JsPDF=await loadJsPDF();
-  const c=co(),all=o.items||[],N=Math.max(1,parseInt(o.cartons||1,10)||1);
+  const c=co(o),all=o.items||[],N=Math.max(1,parseInt(o.cartons||1,10)||1);
   const doc=new JsPDF({unit:"pt",format:[288,432],compress:true});
   for(let n=1;n<=N;n++){
    if(n>1)doc.addPage([288,432]);
@@ -1098,9 +1105,16 @@ function setPageSize(css){let s=document.getElementById("pgsize");
  s.textContent=css}
 function clearPageSize(){const s=document.getElementById("pgsize");if(s)s.textContent=""}
 
-function co(){const c=ST.config||{};return {
- name:c.legal_name||c.company||"",gstin:c.gstin||"",phone:c.phone||"",email:c.email||"",
- addr:(c.label_address==="Registered address"?c.reg_address:c.dispatch_address)||c.reg_address||c.dispatch_address||""}}
+function whOf(code){return (ST.warehouses||[]).find(w=>w.code===(code||"").toLowerCase())||null}
+function co(o){const c=ST.config||{};
+ const w=o?whOf(o.warehouse):null;
+ return {
+  name:c.legal_name||c.company||"",
+  gstin:(w&&w.gstin)||c.gstin||"",
+  phone:(w&&w.phone)||c.phone||"",email:c.email||"",
+  from:w?w.name:"",
+  addr:(w&&w.address)||
+       ((c.label_address==="Registered address"?c.reg_address:c.dispatch_address)||c.reg_address||c.dispatch_address||"")}}
 
 function cartonOf(o,i){const m=o.carton_map||{};const v=m[String(i)];const n=parseInt(v,10);return n>0?n:1}
 
@@ -1139,7 +1153,7 @@ function cartonSheet(o){
  document.body.append(sheet);nCar.focus()}
 
 function openLabels(o){
- const c=co();const items=o.items||[];
+ const c=co(o);const items=o.items||[];
  const N=Math.max(1,parseInt(o.cartons||1,10)||1);
  const blocks=[];
  for(let n=1;n<=N;n++){
@@ -1148,7 +1162,7 @@ function openLabels(o){
   const shown=mine.slice(0,6),extra=mine.length-shown.length;
   blocks.push(el("div",{class:"lbl"},[
    el("div",{class:"sec"},[
-    el("div",{class:"hd",text:"FROM"}),
+    el("div",{class:"hd",text:c.from?("FROM \u2014 "+c.from):"FROM"}),
     el("div",{class:"co",text:c.name}),
     el("div",{class:"ad",text:c.addr}),
     el("div",{class:"gst",text:["GSTIN: "+c.gstin,c.phone?"Ph: "+c.phone:""].filter(Boolean).join("    ")})]),
@@ -1182,8 +1196,58 @@ function openLabels(o){
 function ym(v){const d=new Date(v);return isNaN(d)?"":d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")}
 function ymLabel(k){const p=k.split("-");return new Date(+p[0],+p[1]-1,1).toLocaleDateString("en-IN",{month:"short",year:"numeric"})}
 
+const PERIODS=[["m0","This month"],["m1","Last month"],["m3","Last 3 months"],
+ ["y0","This year"],["all","All time"],["custom","Pick dates"]];
+function periodRange(){
+ const p=ST.period||(ST.period={mode:"m0",from:"",to:""});
+ const now=new Date(),y=now.getFullYear(),m=now.getMonth();
+ const d=(a,b,c)=>new Date(a,b,c);
+ if(p.mode==="m0")return {a:d(y,m,1),b:d(y,m+1,1)};
+ if(p.mode==="m1")return {a:d(y,m-1,1),b:d(y,m,1)};
+ if(p.mode==="m3")return {a:d(y,m-2,1),b:d(y,m+1,1)};
+ if(p.mode==="y0")return {a:d(y,0,1),b:d(y+1,0,1)};
+ if(p.mode==="custom"){
+  const a=p.from?new Date(p.from+"T00:00:00"):null;
+  const b=p.to?new Date(p.to+"T23:59:59.999"):null;
+  return {a:a,b:b}}
+ return {a:null,b:null}}
+function inPeriod(iso){
+ const r=periodRange();
+ if(!r.a&&!r.b)return true;
+ const t=Date.parse(iso||"");
+ if(isNaN(t))return false;
+ if(r.a&&t<r.a.getTime())return false;
+ if(r.b&&t>=r.b.getTime()+(ST.period.mode==="custom"?1:0))return false;
+ return true}
+function periodLabel(){
+ const p=ST.period||{mode:"m0"};
+ if(p.mode==="custom")return (p.from||"start")+" to "+(p.to||"today");
+ const f=PERIODS.find(x=>x[0]===p.mode);return f?f[1]:""}
+// one control, reused wherever a date range matters
+function periodBar(redraw){
+ if(!ST.period)ST.period={mode:"m0",from:"",to:""};
+ const box=el("div");
+ const chips=el("div",{class:"atabs",style:"margin:0 0 8px"});
+ for(const [k,lab] of PERIODS)chips.append(el("button",{type:"button","aria-pressed":String(ST.period.mode===k),
+  text:lab,onclick:()=>{ST.period.mode=k;redraw()}}));
+ box.append(chips);
+ if(ST.period.mode==="custom"){
+  const f=el("input",{type:"date",value:ST.period.from||"",
+   style:"width:100%;padding:10px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);outline:0",
+   onchange:e=>{ST.period.from=e.target.value;redraw()}});
+  const t=el("input",{type:"date",value:ST.period.to||"",
+   style:"width:100%;padding:10px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);outline:0",
+   onchange:e=>{ST.period.to=e.target.value;redraw()}});
+  box.append(el("div",{class:"two"},[
+   el("div",{class:"field"},[el("label",{text:"From"}),f]),
+   el("div",{class:"field"},[el("label",{text:"To"}),t])]))}
+ return box}
+
 function adminDash(host){
- const all=ST.orders;
+ host.append(periodBar(renderAdmin));
+ const all=ST.orders.filter(o=>inPeriod(o.createdAt));
+ host.append(el("div",{class:"note",style:"padding:0 2px 8px",
+  text:periodLabel()+"  \u00b7  "+all.length+" order"+(all.length===1?"":"s")+" placed in this period"}));
  const count=s=>all.filter(o=>o.status===s).length;
  const sum=l=>l.reduce((t,o)=>t+(Number(o.total)||0),0);
  const kpi=(n,l)=>el("div",{class:"kpi"},[el("div",{class:"n",text:String(n)}),el("div",{class:"l",text:l})]);
@@ -1542,6 +1606,64 @@ function stockStats(){
  return {rows:rows,days:days,sales:movers.length}}
 
 const COVER_TARGET=8;   // weeks of stock worth holding
+// what has run out, or is about to, across both warehouses
+function adminLow(host){
+ const c=cfg(),low=Number(c.low)||5;
+ const st=stockStats();
+ const rate={};for(const r of st.rows)rate[r.sku]=r.perWeek;
+ let rows=ST.products.filter(x=>x.active!==false).map(x=>{
+  const v=ST.vault2[x.sku]||{b:0,g:0};
+  const tot=(ST.vault[x.sku]==null)?null:Number(ST.vault[x.sku]);
+  return {sku:x.sku,name:x.name||x.sku,price:Number(x.price)||0,b:v.b,g:v.g,
+   tot:tot==null?(v.b+v.g):tot,shown:Number(x.sellable)||0,per:rate[x.sku]||0}});
+ const out=rows.filter(r=>r.tot<=0);
+ const nearly=rows.filter(r=>r.tot>0&&r.tot<=low);
+ const oneSide=rows.filter(r=>r.tot>low&&(r.b<=0||r.g<=0));
+ if(!ST.lowMode)ST.lowMode="out";
+ host.append(el("div",{class:"note",style:"padding:2px 2px 10px",
+  text:"Anything at or below "+low+" counts as low \u2014 change that in Settings. Figures are the warehouse totals, not what the team sees."}));
+ const tiles=el("div",{class:"kpis"});
+ const tile=(lab,val,sub)=>tiles.append(el("div",{class:"kpi"},[el("div",{class:"lab",text:lab}),
+  el("div",{class:"val",text:val}),sub?el("div",{class:"sub",text:sub}):null]));
+ tile("Out of stock",String(out.length),"nothing in either warehouse");
+ tile("Running low",String(nearly.length),"at or below "+low);
+ tile("One warehouse empty",String(oneSide.length),"stocked on one side only");
+ host.append(tiles);
+ const MODES=[["out","Out of stock"],["low","Running low"],["side","One side empty"],["all","Everything low"]];
+ host.append(el("div",{class:"atabs",style:"margin-top:12px"},MODES.map(m=>
+  el("button",{type:"button","aria-pressed":String(ST.lowMode===m[0]),text:m[1],
+   onclick:()=>{ST.lowMode=m[0];renderAdmin()}}))));
+ let list = ST.lowMode==="out"?out
+   : ST.lowMode==="low"?nearly
+   : ST.lowMode==="side"?oneSide
+   : out.concat(nearly);
+ list=list.slice().sort((a,b)=>(b.per-a.per)||(a.tot-b.tot));
+ const card=el("div",{class:"card",style:"margin-top:10px"});
+ if(!list.length)card.append(el("div",{class:"empty",text:"Nothing here. "+(ST.lowMode==="out"?"Everything has stock.":"All healthy.")}));
+ for(const r of list.slice(0,120)){
+  const weeks=r.per>0?(r.tot/r.per):null;
+  card.append(el("div",{class:"prow"},[
+   el("div",{class:"main"},[
+    el("div",{class:"pname",text:r.name}),
+    el("div",{class:"psku",text:r.sku+(r.price?"  \u00b7  "+money(r.price):"")}),
+    el("div",{class:"sgrid"},[
+     el("span",{},[el("i",{text:"Bhiwandi "}),el("b",{class:"num",text:String(r.b)})]),
+     el("span",{},[el("i",{text:"Goregaon "}),el("b",{class:"num",text:String(r.g)})]),
+     el("span",{},[el("i",{text:"Total "}),el("b",{class:"num",text:String(r.tot)})]),
+     el("span",{},[el("i",{text:"Team sees "}),el("b",{class:"num",text:String(r.shown)})]),
+     r.tot<=0?el("span",{class:"chip low",text:"Out"}):el("span",{class:"chip low",text:"Low"}),
+     (r.b<=0&&r.tot>0)?el("span",{class:"chip grey",text:"None in Bhiwandi"}):null,
+     (r.g<=0&&r.tot>0)?el("span",{class:"chip grey",text:"None in Goregaon"}):null]),
+    el("div",{class:"note",style:"padding:4px 0 0",
+     text:r.per>0?("Going out about "+r.per.toFixed(1)+" a week"+(weeks!=null?"  \u00b7  "+(weeks<1?"under a week left":weeks.toFixed(1)+" weeks left"):""))
+                 :"Nothing dispatched in the period on record."})])]))}
+ host.append(card);
+ if(list.length>120)host.append(el("div",{class:"note",text:"Showing the first 120 of "+list.length+"."}));
+ host.append(el("button",{class:"btn ghost",type:"button",text:"Export this list (CSV)",style:"margin-top:12px",
+  onclick:()=>{const outp=[["SKU","Name","Bhiwandi","Goregaon","Total","Team sees","Per week"]];
+   for(const r of list)outp.push([r.sku,r.name,r.b,r.g,r.tot,r.shown,Math.round(r.per*100)/100]);
+   saveFile("low-stock.csv",csv(outp))}}))}
+
 function adminStock(host){
  const st=stockStats();
  if(!st.days){
@@ -1829,10 +1951,12 @@ async function delParty(id){
  catch(e){toast(errMsg(e));return false}}
 
 function adminOrders(host){
- host.append(el("div",{class:"sect",text:"All orders ("+ST.orders.length+")"}));
+ host.append(periodBar(renderAdmin));
+ const rows=ST.orders.filter(o=>inPeriod(o.createdAt));
+ host.append(el("div",{class:"sect",text:"Orders \u2014 "+rows.length+" in "+periodLabel()}));
  const card=el("div",{class:"card"});
- if(!ST.orders.length)card.append(el("div",{class:"empty",text:"No orders yet."}));
- for(const o of ST.orders.slice(0,150))card.append(orderRow(o));
+ if(!rows.length)card.append(el("div",{class:"empty",text:"No orders in this period."}));
+ for(const o of rows.slice(0,150))card.append(orderRow(o));
  host.append(card);
  host.append(el("button",{class:"btn ghost",type:"button",text:"Export orders (CSV for Excel)",style:"margin-top:14px",onclick:exportOrders}));
  host.append(el("button",{class:"btn ghost",type:"button",text:"Export catalogue + stock (CSV)",style:"margin-top:8px",onclick:exportStock}))}
@@ -1988,13 +2112,14 @@ const mapOrder=r=>Object.assign({},r,{salespersonId:r.salesperson_id,stockApplie
 async function loadAll(){
  if(!sb||!ST.meId)return;
  try{
-  const [p,o,st,se,pt,pc]=await Promise.all([
+  const [p,o,st,se,pt,pc,wh]=await Promise.all([
    sb.from("products").select("*"),
    sb.from("orders").select("*").order("created_at",{ascending:false}).limit(400),
    sb.from("staff").select("*").order("sort_order"),
    sb.from("settings").select("*").eq("id",1).maybeSingle(),
    sb.from("parties").select("*").order("name"),
-   sb.from("party_contacts").select("*").eq("active",true).order("sort_order")]);
+   sb.from("party_contacts").select("*").eq("active",true).order("sort_order"),
+   sb.from("warehouses").select("*").order("sort_order")]);
   if(p.error)throw p.error;
   ST.products=p.data||[];ST.loaded.p=true;
   ST.orders=(o.data||[]).map(mapOrder);ST.loaded.o=true;
@@ -2002,6 +2127,7 @@ async function loadAll(){
   ST.config=se.data||null;
   ST.parties=pt.data||[];ST.loaded.pt=true;
   ST.contacts={};for(const c of (pc.data||[])){(ST.contacts[c.party_id]=ST.contacts[c.party_id]||[]).push(c)}
+  ST.warehouses=wh.data||[];
   if(ST.partyId&&!ST.parties.some(x=>x.id===ST.partyId))clearParty();
   if(isSenior()){
    const pr=await sb.from("party_rates").select("party_id,discount_pct");
@@ -2180,7 +2306,7 @@ async function afterSignIn(user){
 async function signOut(){
  try{await sb.auth.signOut()}catch(e){}
  ST.meId="";ST.me="";ST.meRole="";ST.isAdmin=false;ST.cart=[];
- ST.products=[];ST.orders=[];ST.staff=[];ST.vault={};ST.vault2={};ST.parties=[];ST.partyId=null;ST.partyRates={};ST.prodRates={};ST.orderRates={};
+ ST.products=[];ST.orders=[];ST.staff=[];ST.vault={};ST.vault2={};ST.warehouses=[];ST.parties=[];ST.partyId=null;ST.partyRates={};ST.prodRates={};ST.orderRates={};
  ST.loaded={p:false,o:false,s:false,pt:false};
  openGate();render();snap()}
 

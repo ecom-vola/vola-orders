@@ -286,7 +286,7 @@ h1,h2,h3{margin:0;letter-spacing:-.02em;font-weight:600}
 "use strict";
 const ST={products:[],orders:[],vault:{},vault2:{},warehouses:[],config:null,cart:[],qty:{},view:"vOrder",isAdmin:false,atab:"dash",ordFilter:"all",coll:"",pq:"",pqp:"",pqd:"",rateParty:null,partyRates:{},prodRates:{},pqc:"",orderRates:{},teamSpan:"month",parties:[],partyId:null,contacts:{},contactId:null,adhoc:null,staff:[],me:"",meId:"",meRole:"",gate:true,gateStep:"list",db:null,dl:null,loaded:{p:false,o:false,s:false,pt:false},editSku:null};
 const DEF={company:"Vola Order Desk",currency:"INR",locale:"en-IN",low:5,capPct:20,capMax:50};
-const BUILD="2026-12-25.13";
+const BUILD="2026-12-25.14";
 const STATUS=["new","confirmed","dispatched","completed","cancelled"];
 const OPEN=["new","confirmed"];
 
@@ -795,10 +795,10 @@ function renderAdmin(){const host=$("#vAdmin");if(ST.view!=="vAdmin")return;if(b
  if(!isSenior()){host.append(el("div",{class:"card lock"},[
   el("div",{class:"big",text:"\ud83d\udd12"}),el("h3",{text:"Office only"}),
   el("p",{text:"The catalogue, stock figures and order status are managed from the office login. Your own orders are on the Orders tab."})]));return}
- const LBL={dash:"Dashboard",prod:"Products",low:"Low stock",stk:"Stock analysis",party:"Parties",disc:"Discounts",clear:"Clearance",rate:"Net rate",orders:"Orders",team:"Team",set:"Settings"};
- const TABS=(canEdit()?["dash","prod","low","stk","party","disc","clear","rate","orders","team","set"]
-                      :["dash","prod","low","stk","party","disc","clear","rate","orders","team"])
-  .filter(t=>(t!=="stk"&&t!=="low")||canSeeAnalysis())
+ const LBL={dash:"Dashboard",prod:"Products",low:"Low stock",wh:"Warehouses",stk:"Stock analysis",party:"Parties",disc:"Discounts",clear:"Clearance",rate:"Net rate",orders:"Orders",team:"Team",set:"Settings"};
+ const TABS=(canEdit()?["dash","prod","low","wh","stk","party","disc","clear","rate","orders","team","set"]
+                      :["dash","prod","low","wh","stk","party","disc","clear","rate","orders","team"])
+  .filter(t=>(["stk","low","wh"].indexOf(t)<0)||canSeeAnalysis())
   // support runs dispatch, not pricing
   .filter(t=>["disc","clear","rate"].indexOf(t)<0||canSeeMoney());
  if(TABS.indexOf(ST.atab)<0)ST.atab="dash";
@@ -810,6 +810,7 @@ function renderAdmin(){const host=$("#vAdmin");if(ST.view!=="vAdmin")return;if(b
  if(ST.atab==="dash")adminDash(host);
  else if(ST.atab==="disc")adminDiscounts(host);
  else if(ST.atab==="low")adminLow(host);
+ else if(ST.atab==="wh")adminWarehouses(host);
  else if(ST.atab==="stk")adminStock(host);
  else if(ST.atab==="clear")adminClearance(host);
  else if(ST.atab==="rate")adminNetRate(host);
@@ -1689,6 +1690,102 @@ function stockStats(){
 
 const COVER_TARGET=8;   // weeks of stock worth holding
 // what has run out, or is about to, across both warehouses
+// each warehouse sends its own orders, so each has its own demand
+function whStats(){
+ const now=Date.now();const sold={};let earliest=null;
+ for(const o of ST.orders){
+  if(["dispatched","completed"].indexOf(o.status)<0)continue;
+  const w=(o.warehouse||"bhiwandi").toLowerCase()==="goregaon"?"g":"b";
+  const t=Date.parse(o.dispatched_at||o.createdAt||"")||now;
+  if(earliest==null||t<earliest)earliest=t;
+  for(const it of (o.items||[])){
+   const s=sold[it.sku]||(sold[it.sku]={b:0,g:0});
+   s[w]+=Number(it.qty)||0}}
+ const days=earliest?Math.max(7,Math.round((now-earliest)/86400000)):0;
+ const wk=days?days/7:0;
+ const rows=ST.products.filter(p=>p.active!==false).map(p=>{
+  const v=ST.vault2[p.sku]||{b:0,g:0};
+  const s=sold[p.sku]||{b:0,g:0};
+  const perB=wk?s.b/wk:0, perG=wk?s.g/wk:0;
+  const tgtB=Math.ceil(perB*COVER_TARGET), tgtG=Math.ceil(perG*COVER_TARGET);
+  return {sku:p.sku,name:p.name||p.sku,price:Number(p.price)||0,
+   b:v.b,g:v.g,soldB:s.b,soldG:s.g,perB:perB,perG:perG,
+   needB:Math.max(0,tgtB-v.b),needG:Math.max(0,tgtG-v.g),
+   spareB:Math.max(0,v.b-tgtB),spareG:Math.max(0,v.g-tgtG),
+   coverB:perB>0?v.b/perB:null,coverG:perG>0?v.g/perG:null}});
+ for(const r of rows){
+  r.moveToB=Math.min(r.needB,r.spareG);
+  r.moveToG=Math.min(r.needG,r.spareB)}
+ return {rows:rows,days:days}}
+
+function adminWarehouses(host){
+ const st=whStats();
+ if(!st.days){
+  host.append(el("div",{class:"empty"},[el("b",{text:"Nothing has been dispatched yet"}),
+   "Once orders start going out from each warehouse, this page shows what each one needs."]));return}
+ const rows=st.rows;
+ const tot=(k)=>rows.reduce((t,r)=>t+(r[k]||0),0);
+ host.append(el("div",{class:"note",style:"padding:2px 2px 10px",
+  text:"From "+st.days+" day"+(st.days===1?"":"s")+" of dispatches, counted against the warehouse each order actually went from. "+
+   "A warehouse needs enough to cover "+COVER_TARGET+" weeks of its own demand."}));
+ const tiles=el("div",{class:"kpis"});
+ const tile=(lab,val,sub)=>tiles.append(el("div",{class:"kpi"},[el("div",{class:"lab",text:lab}),
+  el("div",{class:"val",text:val}),sub?el("div",{class:"sub",text:sub}):null]));
+ tile("Bhiwandi holds",String(tot("b")),rows.filter(r=>r.b>0).length+" SKUs  \u00b7  short on "+rows.filter(r=>r.needB>0).length);
+ tile("Goregaon holds",String(tot("g")),rows.filter(r=>r.g>0).length+" SKUs  \u00b7  short on "+rows.filter(r=>r.needG>0).length);
+ tile("Could be moved",String(rows.reduce((t,r)=>t+r.moveToB+r.moveToG,0)),"units the other side can spare");
+ tile("Must be bought",String(rows.reduce((t,r)=>t+Math.max(0,r.needB-r.moveToB)+Math.max(0,r.needG-r.moveToG),0)),
+  "neither warehouse has them");
+ host.append(tiles);
+
+ const MODES=[["b","Needed in Bhiwandi"],["g","Needed in Goregaon"],
+   ["move","Move between them"],["buy","Must be bought"],["all","Side by side"]];
+ if(!ST.whMode)ST.whMode="b";
+ host.append(el("div",{class:"atabs",style:"margin-top:12px"},MODES.map(m=>
+  el("button",{type:"button","aria-pressed":String(ST.whMode===m[0]),text:m[1],
+   onclick:()=>{ST.whMode=m[0];renderAdmin()}}))));
+
+ let list=rows.slice();
+ const M=ST.whMode;
+ if(M==="b")list=list.filter(r=>r.needB>0).sort((a,b)=>b.needB-a.needB);
+ else if(M==="g")list=list.filter(r=>r.needG>0).sort((a,b)=>b.needG-a.needG);
+ else if(M==="move")list=list.filter(r=>r.moveToB>0||r.moveToG>0).sort((a,b)=>(b.moveToB+b.moveToG)-(a.moveToB+a.moveToG));
+ else if(M==="buy")list=list.filter(r=>(r.needB-r.moveToB)>0||(r.needG-r.moveToG)>0)
+   .sort((a,b)=>((b.needB-b.moveToB)+(b.needG-b.moveToG))-((a.needB-a.moveToB)+(a.needG-a.moveToG)));
+ else list=list.filter(r=>r.b||r.g||r.soldB||r.soldG).sort((a,b)=>(b.perB+b.perG)-(a.perB+a.perG));
+
+ const card=el("div",{class:"card",style:"margin-top:10px"});
+ if(!list.length)card.append(el("div",{class:"empty",
+  text:M==="move"?"Nothing worth moving \u2014 neither side has spare where the other is short."
+      :M==="buy"?"Nothing has to be bought. What is short can be covered by moving stock."
+      :"Nothing in this group."}));
+ for(const r of list.slice(0,120)){
+  const tips=[];
+  if(r.moveToB>0)tips.push("Move "+r.moveToB+" from Goregaon to Bhiwandi");
+  if(r.moveToG>0)tips.push("Move "+r.moveToG+" from Bhiwandi to Goregaon");
+  const buyB=Math.max(0,r.needB-r.moveToB),buyG=Math.max(0,r.needG-r.moveToG);
+  if(buyB+buyG>0)tips.push("Buy "+(buyB+buyG)+" more");
+  card.append(el("div",{class:"prow"},[
+   el("div",{class:"main"},[
+    el("div",{class:"pname",text:r.name}),
+    el("div",{class:"psku",text:r.sku+(r.price?"  \u00b7  "+money(r.price):"")}),
+    el("div",{class:"sgrid"},[
+     el("span",{},[el("i",{text:"Bhiwandi "}),el("b",{class:"num",text:String(r.b)}),
+      r.needB>0?el("span",{class:"chip low",text:"need "+r.needB}):null]),
+     el("span",{},[el("i",{text:"Goregaon "}),el("b",{class:"num",text:String(r.g)}),
+      r.needG>0?el("span",{class:"chip low",text:"need "+r.needG}):null])]),
+    el("div",{class:"note",style:"padding:4px 0 0",
+     text:"Going out "+r.perB.toFixed(1)+"/wk from Bhiwandi, "+r.perG.toFixed(1)+"/wk from Goregaon"+
+      (tips.length?".  "+tips.join(".  ")+".":".")})])]))}
+ host.append(card);
+ if(list.length>120)host.append(el("div",{class:"note",text:"Showing the first 120 of "+list.length+"."}));
+ host.append(el("button",{class:"btn ghost",type:"button",text:"Export this list (CSV)",style:"margin-top:12px",
+  onclick:()=>{const out=[["SKU","Name","Bhiwandi","Goregaon","Per wk Bhiwandi","Per wk Goregaon",
+    "Need Bhiwandi","Need Goregaon","Move to Bhiwandi","Move to Goregaon"]];
+   for(const r of list)out.push([r.sku,r.name,r.b,r.g,Math.round(r.perB*100)/100,Math.round(r.perG*100)/100,
+     r.needB,r.needG,r.moveToB,r.moveToG]);
+   saveFile("warehouse-needs.csv",csv(out))}}))}
+
 function adminLow(host){
  const c=cfg(),low=Number(c.low)||5;
  const st=stockStats();
